@@ -1120,7 +1120,8 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.hasSurvey) return next(e)
     seeViewport(e)
-    // The band is one site for every plugin: what the plugins beneath draw
+    // Engine 2.1.331 asks each plugin for its own row of the band and stacks
+    // the rows (AbovePromptList); `next(e)` is glass's row beneath glass. It
     // stays, under the agents' frame, and alone when no agent runs.
     const below = await next(e)
     // the classic renderer's live reply (0.21.0) sits on top of it all
@@ -1145,6 +1146,19 @@ export const register: Register = (on, options) => {
       onBack: () => void showView($, {}),
     })
     return t.Box({ flexDirection: 'column', children: tail ? [tail, frame, below] : [frame, below] })
+  })
+
+  // ---- the engine's agent list: the band already shows these -------------
+  // 0.22.0 (engine 2.1.331): an agent the band lists also had a row in the
+  // engine's list under the prompt. That row is hidden, which also takes its
+  // keys (the owner's choice, 2026-11-24). An agent the band does not list
+  // keeps its row. The state read subscribes the row, so the row comes back
+  // when the band lets the agent go.
+  on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || e.props.isHidden) return next(e)
+    const list = (await read($, agents)) ?? []
+    if (!list.some(a => a.agentId === e.props.id)) return next(e)
+    return next({ ...e, props: { ...e.props, isHidden: true } })
   })
 }
 

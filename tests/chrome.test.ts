@@ -314,6 +314,33 @@ test('mounted: the band with a running agent validates on the terminal (its chev
   await band.unmount()
 })
 
+test('0.22.0: the engine list hides the row of an agent the band lists, on the terminal only', async ($, on) => {
+  // 2026-11-24, engine 2.1.331: a background agent showed twice, in the band
+  // and in the engine's agent list under the prompt (AgentRow). The engine
+  // beneath draws `hidden` or `shown` from the isHidden glass passes down.
+  const agent: GlassAgent = { agentId: 'a1', description: 'Sleep 40', kind: 'general-purpose', model: 'claude-haiku-5-5', effort: '', stage: 'Bash', file: '', tokens: 0, startedAt: 0 }
+  on('state.get', { plugin: 'glass', key: 'agents' } as never, async () => ({ value: { value: [agent], version: 1 } }) as never)
+  on('ui.render', { component: 'AgentRow' }, (engine, e) => engine.ui.resolve(e).Text({ children: [e.props.isHidden ? 'hidden' : 'shown'] }) as never)
+  const row = (id: string, surface: 'terminal' | 'desktop') =>
+    $.ui.mount({
+      plugin: 'glass',
+      surface,
+      component: 'AgentRow',
+      props: { id, description: 'Sleep 40', type: 'general-purpose', status: 'running', kind: 'local_agent', taskStatus: 'running', label: '', startTime: 0, cwd: '/tmp', tokenCount: 0, tokenSamples: [], hasRow: true, rowIds: ['a1', 'b2'], isHidden: false },
+    })
+  const listed = await row('a1', 'terminal')
+  expect(await listed.find({ type: 'Text', text: /^hidden$/ })).toBeDefined()
+  await listed.unmount()
+  // an agent the band does not list (a teammate, one from before glass loaded)
+  const other = await row('b2', 'terminal')
+  expect(await other.find({ type: 'Text', text: /^shown$/ })).toBeDefined()
+  await other.unmount()
+  // the band draws on the terminal only, so other surfaces keep their rows
+  const desktop = await row('a1', 'desktop')
+  expect(await desktop.find({ type: 'Text', text: /^shown$/ })).toBeDefined()
+  await desktop.unmount()
+})
+
 test('an Edit diff: one number column, a plus row and a minus row in the theme diff slots, code painted', async () => {
   const hunks = [
     { oldStart: 268, newStart: 274, lines: ['  const right = x', '-  return t.Box({', '+  return spaced(t, p, t.Box({', '   key: 1'] },

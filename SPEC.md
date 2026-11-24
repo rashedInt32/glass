@@ -672,9 +672,16 @@ and reply blocks interleaved as the model made them, then the
 ### Background band (`AbovePrompt`)
 
 - Shown while any subagent runs; passed to the engine whenever
-  `hasSurvey`. The band is one site for every plugin, so glass always
-  calls `next(e)`: with no agent running it returns what the plugins
-  beneath drew, and with agents its frame draws above that.
+  `hasSurvey`. Since engine 2.1.331 the engine asks each plugin for its
+  own row of the band and stacks the rows (`AbovePromptList`). glass
+  always calls `next(e)`: with no agent running it returns glass's row
+  beneath glass, and with agents its frame draws above that.
+- The engine's agent list under the prompt (`AgentRow`, 0.22.0): the row
+  of an agent the band lists is hidden on the terminal, so no agent shows
+  twice. Hiding also takes the row's keys (↓ from the prompt); the owner
+  chose that over keeping the rows while the band is collapsed (2026-11-24).
+  An agent the band does not list keeps its row, and other surfaces keep
+  theirs.
 - A rounded frame the band wide in `accent`, the model column in `accent`
   too, the faces in `warn` (a faint frame with a `meta` model column was
   tried and turned down, 2026-10-11: the owner likes the colored band),

@@ -109,7 +109,8 @@ The same turn under each palette: pick one with `/config` under Glass.
   and the file they last touched, five at a time. The chevron folds it to
   one strip of faces. A `view` at the end of each row opens that agent's
   transcript in the main view (Claude Code 2.1.300 or newer); the row in
-  view reads `back`.
+  view reads `back`. Claude Code's own agent list under the prompt hides
+  the agents the band lists, so no agent shows twice.
 - **Event rows.** A background task's notification draws as one tree row
   with its duration; a message from another agent draws as one muted row.
 - **Summary rows.** A compaction summary ends on a quiet `· summary` mark,
@@ -151,9 +152,9 @@ claude plugin marketplace add rashedInt32/glass
 claude plugin install glass@glass
 ```
 
-Claude Code 2.1.295 or newer. On an older engine glass still loads: the
-notification falls back to a toast, summary and server tool rows need
-props that older engines do not send, and the rest is unchanged.
+Claude Code 2.1.331 or newer. Claude Code 2.1.323 to 2.1.330 reads the
+version range in `plugin.json` and installs glass 0.21.1, the last release
+that fits it. Claude Code older than 2.1.323 does not read the range.
 
 On Claude Code's main screen (tmux by default, or
 `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`), a reply streams into a live box
