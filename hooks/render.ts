@@ -171,8 +171,10 @@ function renderBlock(c: Ctx, b: Block): RenderElement {
     case 'heading':
       return t.Text({
         weight: 'semibold',
-        // H2 one step under H1, toward `meta`, so section levels survive a long reply
-        color: b.level >= 3 ? p.heading3 : b.level === 2 ? blend(p.heading, p.meta, H2_STEP) : p.heading,
+        // H2 one step under H1, toward `meta`, so section levels survive a
+        // long reply; with no heading color (the light pair) both take the
+        // terminal's text color, since its hex is unknown to blend from
+        color: b.level >= 3 ? p.heading3 : b.level === 2 && p.heading ? blend(p.heading, p.meta, H2_STEP) : p.heading,
         children: renderInlines(c, b.inlines),
       })
     case 'code':

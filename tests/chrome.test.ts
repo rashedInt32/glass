@@ -662,6 +662,20 @@ test('H2 steps one shade under H1 toward meta; H3 keeps its own key', async () =
   expect(color('Two')).toMatch(/^#[0-9a-f]{6}$/)
 })
 
+test('0.22.1: the light pair draws H1, H2, bold and a table header in the terminal text color; H3 keeps its own', async () => {
+  for (const name of ['prism-light', 'tangerine-light'] as const) {
+    const lp = PALETTES[name]
+    const tree = renderReply(t, parseMarkdown('# One\n\n## Two\n\n### Three\n\nsome **bold** word\n\n| Head | b |\n| --- | --- |\n| 1 | 2 |'), lp, { first: false, columns: 80, marks: false })
+    const semibold = elements(tree).filter(n => n.type === 'Text' && n.props.weight === 'semibold')
+    const color = (s: string) => semibold.find(n => flat(n as unknown as RenderNode).includes(s))?.props.color
+    for (const s of ['One', 'Two', 'bold', 'Head']) {
+      expect(semibold.some(n => flat(n as unknown as RenderNode).includes(s))).toBe(true)
+      expect(color(s)).toBeUndefined()
+    }
+    expect(color('Three')).toBe(lp.heading3)
+  }
+})
+
 test('paths cut in the middle keep the file name: band file column, diff title', async () => {
   expect(clipPath('node_modules/@anthropic-ai/claude-code/types/index.d.ts', 20)).toBe('node_mod' + G.ellipsis + '/index.d.ts')
   expect(cellWidth(clipPath('node_modules/@anthropic-ai/claude-code/types/index.d.ts', 20))).toBe(20)

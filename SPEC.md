@@ -214,7 +214,8 @@ docs/shots/        (0.10.0) one demo turn per palette, 100 columns on the owner'
   Never on list items, headings, code or cards. Off for the whole turn
   when the prompt asked for writing (`write`, `draft`, ... among its first
   six words).
-- `**bold**` bold in `bold`. `*italic*` italic. `~~strike~~` strikethrough.
+- `**bold**` bold in `bold`, or the terminal's text color where the
+  palette leaves `bold` out. `*italic*` italic. `~~strike~~` strikethrough.
 - Links: `https` and `http://localhost` become `Link` with the label in
   `url` underlined; any other href draws as that styled text only.
   `![alt](src)` draws as the link its alt names, the bang gone; a link
@@ -235,7 +236,9 @@ docs/shots/        (0.10.0) one demo turn per palette, 100 columns on the owner'
 
 - Paragraph: `Box width M` holding one wrapping Text.
 - Headings: H1 bold `heading`; H2 bold, one step from `heading` toward
-  `meta`; H3 and deeper bold `heading3`. No rules, no `#`. (A trailing rule
+  `meta`; H3 and deeper bold `heading3`. A palette that leaves `heading`
+  out (the light pair, 0.22.1) draws H1 and H2 bold in the terminal's own
+  text color. No rules, no `#`. (A trailing rule
   was dropped with the full-width measure: a 188-cell rule is heavy.)
 - Lists: markers `•` (top), `◦` (nested), `☐`, `☑`; `☑` in `ok`, the rest in
   `bullet`. Ordered numbers in `orderedNum`, right-aligned to the widest
@@ -868,6 +871,12 @@ validate` holds the module to it.
   and a plum step under white, 1.13:1 and 1.18:1; on Latte the card tint
   reads as the ground. The README shots draw a light palette on GitHub
   Light. The owner picked the pair; the ground is the most common light one.
+- **(0.22.1)** The light pair leaves `heading` and `bold` out, so H1, H2,
+  bold prose, table headers and the band's agent names draw bold in the
+  terminal's own text color. Their `#11151a` glared on a warm light theme
+  (Rex, ground `#fbf3dc`, fg `#4b3f34`), and a plugin cannot read the
+  terminal's colors to pick a step past them. The owner chose this over a
+  softer fixed ink from swatches drawn on that ground, 2026-12-01.
 - **(0.5.3)** Palette fixes from the color audit (contrast against
   `#0d1117`): undertow's `faint`, `rule`, `blockBg` and `rowHover` lifted
   to their floors (faint 3.6:1, blockBg 1.3:1, hover a step above the card);

@@ -18,8 +18,13 @@ export type Palette = {
   comment: string
   /** inline code that is not a shell command */
   code: string
-  /** H1 and H2 */
-  heading: string
+  /**
+   * H1 and H2; left out, the terminal's own text color, weight alone
+   * setting them apart. The light pair leaves it out: a fixed near-black
+   * glared on a warm light theme, and a plugin cannot read the terminal's
+   * colors (0.22.1)
+   */
+  heading?: string
   /** H3 and deeper */
   heading3: string
   /** the reply bullet */
@@ -36,8 +41,8 @@ export type Palette = {
   ok: string
   err: string
   warn: string
-  /** bold prose, brighter than the dimmed terminal fg */
-  bold: string
+  /** bold prose, brighter than the dimmed terminal fg; left out, as `heading` */
+  bold?: string
   /** tint for code cards and the Bottom line card: one visible step above the terminal bg */
   blockBg: string
   /** tool name in a tool row header */
@@ -641,7 +646,7 @@ const prismLight: Palette = {
   url: '#1a5fd0',
   comment: '#6b6b6b',
   code: '#0f7b4f',
-  heading: '#11151a',  // a step past the terminal fg, as white is on a dark ground
+  // no heading or bold: both take the terminal's own text color (0.22.1)
   heading3: '#c2410c',
   accent: '#6b4fd8',
   bullet: '#6b6b6b',
@@ -651,7 +656,6 @@ const prismLight: Palette = {
   ok: '#0f7f36',  // the neon green, taken down to 4.5:1 on Latte
   err: '#c4310f',
   warn: '#7d6400',  // the vim yellow as a dark gold: yellow cannot reach 4.5:1 on white
-  bold: '#11151a',
   blockBg: '#e9f3f7',  // water's card tint on white, 1.13:1
   tool: '#1f66d1',
   calloutBar: '#6b4fd8',
@@ -689,7 +693,7 @@ const tangerineLight: Palette = {
   url: '#1a64cc',
   comment: '#6b6b80',
   code: '#0e7490',
-  heading: '#11151a',  // a step past the terminal fg
+  // no heading or bold: both take the terminal's own text color (0.22.1)
   heading3: '#be185d',
   accent: '#006f99',  // water's brand, taken down
   bullet: '#6b6b80',
@@ -699,7 +703,6 @@ const tangerineLight: Palette = {
   ok: '#17774a',
   err: '#d1243f',
   warn: '#8a6400',
-  bold: '#11151a',
   blockBg: '#e9f3f7',  // water's card tint on white, 1.13:1
   tool: '#c2410c',
   calloutBar: '#c2410c',
