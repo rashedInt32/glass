@@ -255,50 +255,69 @@ export function renderUserRow(t: Table, p: Palette, r: UserRow): RenderElement {
     )
   }
   const v = r.turn
-  if (v && v.calls.length > 0) {
-    const summary: RenderNode[] = []
-    if (v.done) {
-      summary.push(plural(v.done.tools, 'action'))
-      if (v.done.edits > 0) summary.push(sep + plural(v.done.edits, 'edit'))
-      if (v.done.failed > 0) summary.push(sep, t.Text({ color: p.err, children: [`${v.done.failed} failed`] }))
-    } else {
-      summary.push(toolCounts(v.calls))
-      const failed = v.calls.filter(c => c.status === 'failed').length
-      if (failed > 0) summary.push(sep, t.Text({ color: p.err, children: [`${failed} failed`] }))
-    }
-    // dots as sibling Texts, so each can light its row (a Text nested in a
-    // Text follows its hover group but cannot heat it)
-    const left = t.Box({
-      flexDirection: 'row',
-      flexShrink: 1,
-      children: [...dots(t, p, v.calls), t.Text({ children: ['  '] }), t.Box({ flexShrink: 1, children: [t.Text({ wrap: 'truncate-end', color: v.done ? p.meta : p.bold, children: summary })] })],
-    })
-    // 0.5.0: the chevron and Copy return as plain Buttons at the right end,
-    // gated on the live press retest (the 0.2 and 0.3 Buttons never
-    // received a press; 2.1.288 fixed button routing). /fold and /unfold
-    // stay the keyboard route. Label only: no children, so the tree
-    // validates on engines before 2.1.295.
-    const controls: RenderNode[] = []
-    if (r.onFold) controls.push(t.Button({ key: `fold:${v.turnId}`, label: r.folded ? G.right : G.down, plain: true, dimColor: true, hover: { backgroundColor: p.rowHover }, onPress: r.onFold }))
-    if (r.onCopy && v.done) controls.push(...(controls.length ? ['  '] : []), t.Button({ key: `copy:${v.turnId}`, label: G.copy + ' Copy', plain: true, dimColor: true, hover: { backgroundColor: p.rowHover }, onPress: r.onCopy }))
-    rows.push(
-      t.Box({
-        key: `dots:${v.turnId}`,
-        flexDirection: 'row',
-        marginLeft: 2,
-        // the same right inset as the tree rows, so the buttons end where
-        // the durations end
-        marginRight: TREE_INSET,
-        justifyContent: 'space-between',
-        hover: { backgroundColor: p.rowHover },
-        children: [
-          t.Box({ flexDirection: 'row', flexShrink: 1, children: [left] }),
-          ...(controls.length ? [t.Box({ flexDirection: 'row', flexShrink: 0, marginLeft: 2, children: controls })] : []),
-        ],
-      }),
-    )
-  }
+  if (v && v.calls.length > 0) rows.push(renderDotsLine(t, p, v, r))
   return t.Box({ flexDirection: 'column', children: rows })
+}
+
+// The dots line: the turn's calls as dots, then its summary, then the
+// chevron and Copy when a handler is given. Drawn under the assistant
+// header, or on the main screen in the row that ends the turn (0.23.0).
+function renderDotsLine(t: Table, p: Palette, v: TurnView, r: Pick<UserRow, 'folded' | 'onFold' | 'onCopy'>): RenderElement {
+  const summary: RenderNode[] = []
+  if (v.done) {
+    summary.push(plural(v.done.tools, 'action'))
+    if (v.done.edits > 0) summary.push(sep + plural(v.done.edits, 'edit'))
+    if (v.done.failed > 0) summary.push(sep, t.Text({ color: p.err, children: [`${v.done.failed} failed`] }))
+  } else {
+    summary.push(toolCounts(v.calls))
+    const failed = v.calls.filter(c => c.status === 'failed').length
+    if (failed > 0) summary.push(sep, t.Text({ color: p.err, children: [`${failed} failed`] }))
+  }
+  // dots as sibling Texts, so each can light its row (a Text nested in a
+  // Text follows its hover group but cannot heat it)
+  const left = t.Box({
+    flexDirection: 'row',
+    flexShrink: 1,
+    children: [...dots(t, p, v.calls), t.Text({ children: ['  '] }), t.Box({ flexShrink: 1, children: [t.Text({ wrap: 'truncate-end', color: v.done ? p.meta : p.bold, children: summary })] })],
+  })
+  // 0.5.0: the chevron and Copy return as plain Buttons at the right end,
+  // gated on the live press retest (the 0.2 and 0.3 Buttons never
+  // received a press; 2.1.288 fixed button routing). /fold and /unfold
+  // stay the keyboard route. Label only: no children, so the tree
+  // validates on engines before 2.1.295.
+  const controls: RenderNode[] = []
+  if (r.onFold) controls.push(t.Button({ key: `fold:${v.turnId}`, label: r.folded ? G.right : G.down, plain: true, dimColor: true, hover: { backgroundColor: p.rowHover }, onPress: r.onFold }))
+  if (r.onCopy && v.done) controls.push(...(controls.length ? ['  '] : []), t.Button({ key: `copy:${v.turnId}`, label: G.copy + ' Copy', plain: true, dimColor: true, hover: { backgroundColor: p.rowHover }, onPress: r.onCopy }))
+  return t.Box({
+    key: `dots:${v.turnId}`,
+    flexDirection: 'row',
+    marginLeft: 2,
+    // the same right inset as the tree rows, so the buttons end where
+    // the durations end
+    marginRight: TREE_INSET,
+    justifyContent: 'space-between',
+    hover: { backgroundColor: p.rowHover },
+    children: [
+      t.Box({ flexDirection: 'row', flexShrink: 1, children: [left] }),
+      ...(controls.length ? [t.Box({ flexDirection: 'row', flexShrink: 0, marginLeft: 2, children: controls })] : []),
+    ],
+  })
+}
+
+/**
+ * The row that ends a turn on the main screen (0.23.0): one blank row, then
+ * the dots line with the done summary. Under Claude Code's main-screen
+ * renderer a change to a row already in scrollback reprints the whole turn,
+ * so the dots line leaves the user row there and draws here, once, when the
+ * turn ends. No chevron or Copy: the main screen turns no mouse mode on, so
+ * a Button there is never pressed. The row is always two rows tall, a turn
+ * without tools or not yet known included: it takes the place of the
+ * spinner's two rows, and a frame that shrinks across the screen's bottom
+ * edge reprints what is above it.
+ */
+export function renderTurnEnd(t: Table, p: Palette, v: TurnView | null): RenderElement {
+  const line = v && v.done && v.calls.length > 0 ? renderDotsLine(t, p, v, {}) : t.Text({ children: [' '] })
+  return t.Box({ flexDirection: 'column', marginTop: 1, children: [line] })
 }
 
 // ---- tool tree -----------------------------------------------------------

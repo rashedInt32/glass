@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Elements, RenderElement, RenderNode } from 'claude-code'
 import type { GlassAgent } from '../types'
 
-import { CLOCK_CELLS, callScope, clip, clockCells, renderAgentLaunch, fmtCost, fmtDuration, fmtToolTime, renderBand, renderBashResult, renderDiff, renderEventRow, renderGroupRow, renderMessageRow, renderServerToolRows, renderSkillLoad, renderToolOutput, renderTreeRow, renderUserRow, safeText, setCwd, toolLabel } from '../hooks/chrome'
+import { CLOCK_CELLS, callScope, clip, clockCells, renderAgentLaunch, fmtCost, fmtDuration, fmtToolTime, renderBand, renderBashResult, renderDiff, renderEventRow, renderGroupRow, renderMessageRow, renderServerToolRows, renderSkillLoad, renderToolOutput, renderTreeRow, renderTurnEnd, renderUserRow, safeText, setCwd, toolLabel } from '../hooks/chrome'
 import { G } from '../hooks/glyphs'
 import { codeColor, highlight, highlightLine, langOf } from '../hooks/highlight'
 import { parseMarkdown } from '../hooks/markdown'
@@ -82,6 +82,38 @@ test('a user row: its time, then the assistant header and the dots line once the
   expect(unfolded).toContain('17 actions')
   expect(unfolded).toContain('3 edits')
   expect(unfolded).toContain('2 failed')
+})
+
+test('the main screen turn end: always a blank row and one line; the done dots line, no buttons (0.23.0)', async () => {
+  const calls = [
+    { id: 'a', tool: 'Bash', status: 'ok' as const, ms: 800 },
+    { id: 'b', tool: 'Bash', status: 'failed' as const, ms: 50 },
+  ]
+  const shape = (node: RenderElement) => {
+    const props = (node as unknown as { props: { marginTop?: number; children: RenderNode[] } }).props
+    return { marginTop: props.marginTop, rows: props.children.length }
+  }
+  // not known yet, no tools, or not done: the same two rows, the line blank
+  for (const v of [null, { turnId: 'x', calls: [], done: turn }, { turnId: 'x', calls, done: null }]) {
+    const end = renderTurnEnd(t, p, v)
+    expect(shape(end)).toEqual({ marginTop: 1, rows: 1 })
+    expect(flat(end)).toBe(' ')
+  }
+  // done with tools: the dots line with the totals, in the same two rows
+  const done = renderTurnEnd(t, p, { turnId: 'x', calls, done: turn })
+  expect(shape(done)).toEqual({ marginTop: 1, rows: 1 })
+  const text = flat(done)
+  expect(text).toContain(G.disc + G.cross)
+  expect(text).toContain('17 actions')
+  expect(text).toContain('2 failed')
+  // the main screen turns no mouse mode on: no chevron, no Copy
+  expect(text).not.toContain('Copy')
+  expect(text).not.toContain(G.down)
+  expect(text).not.toContain(G.right)
+  // the user row draws the same line where buttons work
+  const row = flat(renderUserRow(t, p, { text: 'hi', submittedAt: 0, startedAt: 0, turn: { turnId: 'x', calls, done: turn }, columns: 80, onCopy: () => undefined }))
+  expect(row).toContain('17 actions')
+  expect(row).toContain('Copy')
 })
 
 test('a tree row: hollow mark while live, tick and line count once done, the tee on every row', async () => {

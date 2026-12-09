@@ -26,6 +26,16 @@ test('the store hands back the whole streamed text for a marker', async () => {
   expect(s.textFor(markerFor(9))).toBeUndefined()
 })
 
+test('a marker names its message, so a landing row knows whether the live box still shows it (0.23.0)', async () => {
+  const s = new StreamStore()
+  const a = s.add('msg-a', 'First.\n')
+  const b = s.add('msg-b', 'Second.\n')
+  expect(s.idFor(markerFor(a))).toBe('msg-a')
+  expect(s.idFor('lead ' + markerFor(b) + ' tail')).toBe('msg-b')
+  expect(s.idFor('plain reply text')).toBeUndefined()
+  expect(s.idFor(markerFor(9))).toBeUndefined()
+})
+
 test('a row drawn mid-stream changes its text on the last flush, so it redraws whole', async () => {
   // 2026-11-20: the row drew once after the first flush and its text (the
   // marker) never changed again, so it kept "Bottom line" over an empty card

@@ -74,6 +74,12 @@ export class StreamStore {
     return seq
   }
 
+  /** The message a displayed marker stands for, undefined without a marker. */
+  idFor(displayed: string): string | undefined {
+    const seq = seqIn(displayed)
+    return seq === undefined ? undefined : this.ids[seq]
+  }
+
   /** The text a displayed marker stands for, undefined when it has none or it was forgotten. */
   textFor(displayed: string): string | undefined {
     const seq = seqIn(displayed)

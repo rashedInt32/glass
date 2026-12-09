@@ -132,7 +132,9 @@ The same turn under each palette: pick one with `/config` under Glass.
   with the `notify` option under Glass in `/config`.
 - **Fold and Copy.** A chevron at the right of the dots line folds that
   turn's tree; `⧉ Copy` takes the finished answer to the clipboard.
-  `/fold` and `/unfold` do the same from the keyboard.
+  `/fold` and `/unfold` do the same from the keyboard. Fullscreen layout
+  only: the main screen turns no mouse mode on, so there is nothing to
+  click.
 - **Storage.** `/storage` shows how much disk Claude Code uses: transcripts
   by project, CLI versions, plugins, file history and worktrees.
   `/storage clean` offers to clear sessions idle 30+ days, CLI versions
@@ -160,9 +162,12 @@ On Claude Code's main screen (tmux by default, or
 `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`), a reply streams into a live box
 above the prompt and lands in the transcript once, finished, in glass's
 style. That keeps the terminal's own scrollback, smooth scrolling included,
-free of the second copy Claude Code otherwise prints of every reply taller
-than the screen. On the fullscreen layout (`CLAUDE_CODE_NO_FLICKER=1`) a
-reply streams in place as usual.
+free of the second copy Claude Code otherwise prints of a reply. There the
+dots line moves from under `◉ Claude` to the end of the turn, under the
+reply, and draws once when the turn ends: Claude Code reprints the whole
+turn when a row that has scrolled off changes. On the fullscreen layout
+(`CLAUDE_CODE_NO_FLICKER=1`) a reply streams in place as usual and the dots
+line stays under `◉ Claude`.
 
 Restart Claude Code. Pick a palette with `/config` under Glass: `tidepool`
 (default), `tarnish`, `overprint`, `ironbow`, `lagoon`, `iris`, `tangerine` and `prism` (glass's own), `prism-light` and `tangerine-light` (glass's own, for a light terminal), `water` (Empryo's own proxysoul-water tokens), `crimson` (Empryo's crimson

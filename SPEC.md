@@ -146,6 +146,41 @@ docs/shots/        (0.10.0) one demo turn per palette, 100 columns on the owner'
   80x24 on the main screen: a short reply and a 49-line reply after a Bash
   call each drew whole, once; no full reset at the final redraw (the resets
   while streaming are 0.21.0's too).
+- **(0.23.0)** Main screen: a turn about one screen tall still printed
+  twice (2026-12-09, Rex, 2.1.335 and 2.1.340; 8 of 8 in a hidden-pane
+  harness). The engine's main-screen diff counts the rows a frame pushed
+  into scrollback and never takes the count back; a full reset prints from
+  where the frame should begin, so rows counted twice print twice. Three
+  causes, read off the engine's render code and `CLAUDE_CODE_DEBUG_REPAINTS`
+  logs:
+  1. One tall frame as a reply lands: its row drew the whole reply while
+     the live box still showed the same text (85 rows, then 58). Now the
+     row draws nothing while the stream still feeds the box (`liveId`, set
+     by each flush, cleared by the last), and when the last flush makes it
+     draw again it waits for the box's next draw (`shownId`, set by the
+     `AbovePrompt` hook; at most 250 ms), so the two swap in one frame. A
+     draw hook may not write state (`state.set: denied`), so the row cannot
+     clear the box itself; an interrupted reply has no last flush, so
+     `turn.complete` clears `liveId` and asks every row again.
+  2. A changed row above the screen: the dots line changed from `Bash` to
+     `1 action` with Copy as the turn ended ("full reset · offscreen").
+     The user row now draws no dots line on the main screen and never
+     changes after it draws; the dots line draws in the row that ends the
+     turn (`TurnDuration`, below), under the reply.
+  3. A two-row shrink across the screen's bottom edge: glass hid the
+     `TurnDuration` row, so the spinner's two rows left nothing in their
+     place and a frame one screen tall reprinted its top rows ("Full reset
+     (shrink->below)"). The engine draws that row after every turn, a
+     two-second one without tools too, so the row now always takes two
+     rows on the main screen.
+  Live, hidden Rex panes, glass loaded from the repo: 20 runs on 2.1.340,
+  2.1.335, 2.1.333 and 2.1.331 (a Bash call then a reply about one screen
+  tall, text then a call then text, two turns at 45 rows, a reply with no
+  tools, a tall reply, a 30-row screen, Esc mid-reply), no line printed
+  twice, no full reset. 0.22.1 printed the turn twice in all 10 control
+  runs (a Bash call then a reply, text then a call then text, a reply with
+  no tools, each about one screen tall); the fullscreen layout keeps the dots line in the user row
+  with its buttons. Not checked live: subagent turns, a remote surface.
 - A finished reply's parse is kept (the newest 64 by text), so `/fold`,
   resizes and palette changes do not parse every reply again. Links, URLs
   and code words are matched in place.
@@ -363,6 +398,11 @@ and reply blocks interleaved as the model made them, then the
   color (an inverted dot was a red block that matched nothing, 2026-10-04).
   The dots are sibling Texts in a Box row: a Text nested in a Text follows
   a hover group but cannot heat it.
+- **(0.23.0)** Fullscreen layout only. On the main screen
+  (`isFullscreen: false`) the user row stops at the assistant header and
+  never changes after it draws; the dots line draws once, done, in the row
+  that ends the turn (`renderTurnEnd`, see `TurnDuration`). A row that
+  changes after it scrolled off reprints the whole turn there.
 - **(0.5.0, gated)** Two plain Buttons return to the dots line's right end
   once the live press retest passes (see 0.5.0, Buttons): `▸`/`▾` folds
   and unfolds this turn's tree, `⧉ Copy` copies the turn's `answer` with
@@ -375,6 +415,9 @@ and reply blocks interleaved as the model made them, then the
   `/fold`, `/unfold` stay as the keyboard route. If the retest fails they
   stay out and this bullet is history. (Both were drawn in 0.2 and 0.3,
   never received a press, and were removed 2026-10-03 and 2026-10-04.)
+  **(0.23.0)** Not on the main screen: it turns no mouse mode on
+  (2.1.340, raw output: no `?1000h`/`?1002h`/`?1003h`/`?1006h`; the
+  fullscreen layout sends all four), so no Button there is ever pressed.
 - Rows with other origins (`task-notification`, `peer`, ...) see Events
   below; `isExpanded` false passes to the engine.
 
@@ -635,6 +678,10 @@ and reply blocks interleaved as the model made them, then the
   carries the turn's server tool rows (below) when the turn had any, and
   stays `display: none` otherwise. It finds its turn by `durationMs`, as
   the footer did; this is the one subscribed row besides the dots line.
+- **(0.23.0)** Main screen: the row is always two rows, one blank and one
+  line, the height of the spinner it replaces. The line is the turn's
+  dots line, done, without buttons, once the turn is known and had calls;
+  blank otherwise. Server tool rows follow it.
 
 ### **(0.5.0)** Server tool rows
 

@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, RenderElement, Register } from 'claude-code'
 
 import type { GlassAgent, GlassCall, GlassPrompt, GlassServerTool, GlassTurn } from '../types'
-import { MAX_PAINTED_LINES, cleanHint, renderHint, clockCells, fmtToolTime, isEditTool, toolText, setCwd, renderAgentLaunch, renderBand, renderBashResult, renderDiff, renderEventRow, renderGroupRow, renderMessageRow, renderNoOutput, renderServerToolRows, renderShot, renderSkillLoad, shotCells, renderToolError, renderToolOutput, renderTreeRow, renderUserRow } from './chrome'
+import { MAX_PAINTED_LINES, cleanHint, renderHint, clockCells, fmtToolTime, isEditTool, toolText, setCwd, renderAgentLaunch, renderBand, renderBashResult, renderDiff, renderEventRow, renderGroupRow, renderMessageRow, renderNoOutput, renderServerToolRows, renderShot, renderSkillLoad, shotCells, renderToolError, renderToolOutput, renderTreeRow, renderTurnEnd, renderUserRow } from './chrome'
 import type { ChangedFile, Hunk } from './chrome'
 import { G } from './glyphs'
 import { parseMarkdown } from './markdown'
@@ -42,6 +42,8 @@ const streaming = atom({ plugin: 'glass', key: 'streaming' } as const, null as {
 const HISTORY = 48
 // finished replies whose parse is kept for their redraws
 const PARSED_MAX = 64
+// how long a landing reply waits for the live box to drop it (0.23.0)
+const BOX_WAIT_MS = 250
 const ANSWER_MAX = 20000
 
 const ESC = String.fromCodePoint(0x1b)
@@ -466,6 +468,21 @@ export const register: Register = (on, options) => {
     if (typeof f === 'boolean') fullscreen = f
   }
   const streams = new StreamStore()
+  // 0.23.0: a reply's row and the live box must not show the same text in
+  // one frame. That frame is taller than the next by the reply's height; the
+  // extra rows go into scrollback, the engine counts them as scrolled out
+  // for good, and its next full reset prints them again. `liveId` is the
+  // message the stream still feeds (its row draws nothing yet), `shownId`
+  // the one the live box drew last; a row that lands waits for the box's
+  // next draw, which leaves it out.
+  let liveId: string | null = null
+  let shownId: string | null = null
+  let boxDrawn: Array<() => void> = []
+  const sawBoxDraw = () => {
+    const waiting = boxDrawn
+    boxDrawn = []
+    for (const w of waiting) w()
+  }
   // a finished message redraws on every /fold, resize and palette change:
   // its parse is kept, the newest few by text
   const parsed = new Map<string, Block[]>()
@@ -617,12 +634,13 @@ export const register: Register = (on, options) => {
     const seq = streams.add(e.message_id, shown)
     if (fullscreen === undefined) return below
     const text = streams.textFor(markerFor(seq)) ?? ''
+    liveId = e.final ? null : e.message_id
     await update($, streaming, () => (e.final ? null : { id: e.message_id, text }))
     return { ...below, displayContent: flushShows(seq, e.index, e.final) }
   })
 
   // ---- reply renderer ----------------------------------------------------
-  on('ui.render', { component: 'AssistantMessage' }, ($, e0, next) => {
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e0, next) => {
     seeViewport(e0)
     // a row whose reply streamed under the classic renderer shows a marker:
     // it draws the text the marker stands for, on every surface
@@ -632,8 +650,12 @@ export const register: Register = (on, options) => {
     const text = e.props.text
     if (text.trim() === '') return next(e)
     const t = $.ui.resolve(e)
+    // main screen (0.23.0): nothing while the stream still feeds the live
+    // box; the last flush changes this row's text, so it is asked again
+    const mine = real !== undefined && fullscreen === false ? streams.idFor(e0.props.text) : undefined
+    if (mine !== undefined && mine === liveId) return t.Box({ display: 'none', children: [] })
     // no bullet: the assistant header under the user row carries it
-    return renderReply(t, parse(text), palette, {
+    const reply = renderReply(t, parse(text), palette, {
       first: e.props.isFirstOfReply,
       columns: e.viewport?.columns ?? 80,
       marks,
@@ -641,11 +663,22 @@ export const register: Register = (on, options) => {
       // 2.1.295 on, so read loosely for older type layouts)
       summary: (e.props as { isSummary?: unknown }).isSummary === true,
     })
+    // the box still shows this reply: land with the draw that drops it. A
+    // draw hook may not write state, so the wait is for the box's own redraw
+    // after the last flush, capped so a lost redraw costs at most a frame
+    if (mine !== undefined && mine === shownId) {
+      const capped = $.clock.sleep(BOX_WAIT_MS).then(() => true, () => true)
+      while (shownId === mine) {
+        if (await Promise.race([new Promise<boolean>(res => boxDrawn.push(() => res(false))), capped])) break
+      }
+    }
+    return reply
   })
 
   // ---- user row, assistant header, dots line -----------------------------
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
+    seeViewport(e)
     const t = $.ui.resolve(e)
     const kind = e.props.origin.kind
     // a background task's notification: one tree row, the body under it
@@ -672,6 +705,10 @@ export const register: Register = (on, options) => {
         done,
       }
     }
+    // main screen (0.23.0): the row draws once and never changes. A change
+    // to it after it scrolled off reprints the whole turn under the copy in
+    // scrollback, so the dots line draws in the turn's last row instead
+    if (fullscreen === false) turn = null
     const answer = turn?.done?.answer ?? ''
     return renderUserRow(t, palette, {
       text,
@@ -885,6 +922,7 @@ export const register: Register = (on, options) => {
     if ((e as { agentId?: string }).agentId) return next(e)
     live.turnId = e.turnId
     live.active = true
+    liveId = null
     await update($, streaming, () => null)
     await update($, liveTurn, () => e.turnId)
     live.startedAt = await $.clock.now()
@@ -1037,7 +1075,12 @@ export const register: Register = (on, options) => {
       }
       return next(e)
     }
-    // an interrupted reply may end without its final flush
+    // an interrupted reply may end without its final flush: its row is
+    // asked again to draw what streamed
+    if (liveId !== null) {
+      liveId = null
+      $.ui.invalidate('ui.render')
+    }
     await update($, streaming, () => null)
     const u = e.usage
     let costUsd: number | null = null
@@ -1085,6 +1128,7 @@ export const register: Register = (on, options) => {
   // tokens stay in state for anything that wants them later.
   on('ui.render', { component: 'TurnDuration' }, async ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
+    seeViewport(e)
     const t = $.ui.resolve(e)
     // the one per-turn row after the reply: it carries the tools the API ran
     // itself, when the turn had any (0.5.0). It finds its turn by duration,
@@ -1098,6 +1142,13 @@ export const register: Register = (on, options) => {
       }
     }
     const tools = mine?.serverTools ?? []
+    // main screen (0.23.0): the turn's dots line, and always two rows, the
+    // height of the spinner it replaces (renderTurnEnd)
+    if (fullscreen === false) {
+      const view = mine ? { turnId: mine.turnId, calls: ((await read($, calls)) ?? {})[mine.turnId] ?? [], done: mine } : null
+      const end = renderTurnEnd(t, palette, view)
+      return tools.length === 0 ? end : t.Box({ flexDirection: 'column', children: [end, renderServerToolRows(t, palette, tools)] })
+    }
     if (tools.length === 0) return t.Box({ display: 'none', children: [] })
     return renderServerToolRows(t, palette, tools)
   })
@@ -1118,7 +1169,13 @@ export const register: Register = (on, options) => {
 
   // ---- background band ---------------------------------------------------
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.surface !== 'terminal' || e.props.hasSurvey) return next(e)
+    if (e.surface !== 'terminal' || e.props.hasSurvey) {
+      if (e.surface === 'terminal') {
+        shownId = null
+        sawBoxDraw()
+      }
+      return next(e)
+    }
     seeViewport(e)
     // Engine 2.1.331 asks each plugin for its own row of the band and stacks
     // the rows (AbovePromptList); `next(e)` is glass's row beneath glass. It
@@ -1127,6 +1184,8 @@ export const register: Register = (on, options) => {
     // the classic renderer's live reply (0.21.0) sits on top of it all
     const now = fullscreen === false ? ((await read($, streaming)) ?? null) : null
     const tail = now && now.text.trim() !== '' ? liveBox($.ui.resolve(e), palette, now.text, e.props.bodyColumns, e.viewport?.rows ?? 24) : null
+    shownId = tail && now ? now.id : null
+    sawBoxDraw()
     const list = (await read($, agents)) ?? []
     if (list.length === 0) return tail ? $.ui.resolve(e).Box({ flexDirection: 'column', children: [tail, below] }) : below
     const t = $.ui.resolve(e)
