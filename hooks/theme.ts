@@ -18,6 +18,7 @@ export const THEME = {
   planMode: 'planMode',
   autoAccept: 'autoAccept',
   warning: 'warning',
+  bashBorder: 'bashBorder',
   diffAdded: 'diffAdded',
   diffRemoved: 'diffRemoved',
   diffAddedWord: 'diffAddedWord',

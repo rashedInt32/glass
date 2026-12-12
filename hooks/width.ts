@@ -5,17 +5,22 @@
 // environment has no Bun. ASCII-only source; glyphs come from code points.
 //
 // The rules below were read off Bun 1.3 (2026-10-07, /tmp probe against
-// Bun.stringWidth): a grapheme is summed per code point, marks (Mn, Me, Mc)
+// Bun.stringWidth): a grapheme is summed per code point, marks (Mn, Me)
 // and the invisible formats (ZWJ, ZWNJ, bidi marks, BOM, tags) count 0, a
 // VS16 lifts a one-cell Emoji-property base (digits, #, *, (c), the
 // text-default symbols) to 2, a keycap is 1, a flag pair is 1, a ZWJ
 // sequence counts its head, and a jamo vowel or tail after a head counts 0.
+// Where the engine departs from Bun it wins: a spacing mark (Mc, the vowel
+// signs of Bengali, Devanagari, Tamil), the Thai and Lao SARA AM and the
+// halfwidth voiced marks take a cell, as the terminal draws them (read off
+// the engine's own tables on 2.1.346, 2026-12-12; Bun counts them 0).
 const cp = (n: number) => String.fromCodePoint(n)
 const VS16 = 0xfe0f
 const ZWJ = 0x200d
 const KEYCAP = 0x20e3
 const SGR = new RegExp(cp(0x1b) + '\\[[0-9;]*m', 'g')
-const MARK = /^[\p{Mn}\p{Me}\p{Mc}]$/u
+// a spacing mark (Mc) is not here: it takes a cell (see the head comment)
+const MARK = /^[\p{Mn}\p{Me}]$/u
 const EMOJI = /^\p{Emoji}$/u
 const EMOJI_PRESENTATION = /^\p{Emoji_Presentation}$/u
 
@@ -68,9 +73,10 @@ function isWide(c: number): boolean {
 
 // the format characters Bun counts as nothing; the other Cf (a soft hyphen,
 // a word joiner, the bidi controls) take a cell there. The Thai and Lao
-// SARA AM and the halfwidth voiced marks sit in Bun's zero table too.
+// SARA AM and the halfwidth voiced marks sit in Bun's zero table, but the
+// engine gives them a cell, so they are not here.
 function isInvisible(c: number): boolean {
-  return (c >= 0x200b && c <= 0x200f) || c === 0xfeff || (c >= 0xe0000 && c <= 0xe007f) || c === 0xe33 || c === 0xeb3 || c === 0xff9e || c === 0xff9f
+  return (c >= 0x200b && c <= 0x200f) || c === 0xfeff || (c >= 0xe0000 && c <= 0xe007f)
 }
 
 const isRegional = (c: number) => c >= 0x1f1e6 && c <= 0x1f1ff
@@ -106,9 +112,15 @@ function graphemeWidth(g: string): number {
   return n
 }
 
+// printable ASCII: one cell a character, so no segmenter. Most prose is
+// this, and since engine 2.1.339 runs a mod's code with no JIT the
+// segmenter cost the live box ~6 ms a flush (0.24.0)
+const ASCII = /^[\x20-\x7e]*$/
+
 /** cells `s` takes on the terminal, SGR escapes ignored */
 export function cellWidth(s: string): number {
   const clean = s.replace(SGR, '')
+  if (ASCII.test(clean)) return clean.length
   if (segmenter) {
     let n = 0
     for (const { segment } of segmenter.segment(clean)) n += graphemeWidth(segment)

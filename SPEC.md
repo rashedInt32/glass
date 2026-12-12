@@ -84,7 +84,18 @@ docs/shots/        (0.10.0) one demo turn per palette, 100 columns on the owner'
   included (marks and invisible formats are nothing, a VS16 lifts a
   text-default symbol to two, a jamo tail is nothing, Indic conjuncts sum
   per code point, the wide table gains Tangut and the enclosed ideographic
-  block). Never code-point length.
+  block). Never code-point length. **(0.24.0)** A string of printable
+  ASCII measures as its length, with no segmenter. Engine 2.1.339 runs a
+  mod's code with no JIT, and the segmenter cost the live box 6 of its
+  7.6 ms a flush. Now 1.3 ms (31 flushes of a 3.6k-character reply,
+  `BUN_JSC_useJIT=0`; 0.62 to 0.24 ms with the JIT). **(0.24.0)** Where the
+  engine departs from Bun, the engine wins: a spacing mark (`\p{Mc}`, the
+  vowel signs of Bengali, Devanagari, Tamil), the Thai and Lao SARA AM and
+  the halfwidth voiced marks take one cell. Read off the engine's own
+  tables on 2.1.346 (each pair x4: Bengali, Thai, halfwidth, Tamil all 8;
+  Devanagari ka+u 4, a virama conjunct 8). Before, glass counted
+  "আমি বাংলায় গান গাই" 12 cells against the engine's 18 (Rex draws 17), so
+  a table column after Indic text drifted.
 - Loader rules learned live: a helper that takes `$` is a function declared
   at the top of the module, never a closure inside `register`; a streaming
   event's hook is `async function*`; a `Box` with a `hover` style carries a
@@ -235,6 +246,24 @@ docs/shots/        (0.10.0) one demo turn per palette, 100 columns on the owner'
     or `:line:col` suffix in `num`. Paths under the
     session's directory draw relative. URLs (`https`, `ssh://`, `git@`,
     `www.`) in `url` underlined. (`hooks/paths.ts`.)
+  - **(0.24.0)** File links. A path in prose or inline code that stats as
+    a file is a `Link` to `file://` and its absolute path, plus `#L` and
+    the line when it has a `:line`. A click opens the engine's file viewer
+    beside the chat at that line (click-to-view, engine 2.1.335). Links
+    follow the engine's own terms for its viewer: fullscreen, not VS Code
+    (`TERM_PROGRAM`), the session in a git working copy (`$.vcs.detect`),
+    110 columns or more. Otherwise the path draws as before, and so on the
+    main screen, which has no mouse. A relative path resolves against the
+    session's directory, `~/` against `HOME`; a path holding `#`, `?` or
+    `%` stays plain. Each path is stat'd once (`$.fs.stat`, at most 40 a
+    reply) and kept: a reply draws, stats the paths it has not seen, and
+    draws again if any is a file. A path that was missing is asked again
+    next turn, since a Write may have made it. `#20` opened line 1 and
+    `:20` said the file is missing (tried 2026-12-09), so `#L`. Live
+    2026-12-09, hidden Rex panes, 2.1.340 at 200 columns: a prose
+    `hooks/stream.ts:20` and an inline-code `hooks/width.ts` each opened
+    the viewer at the line. At 100 columns and on the main screen no link
+    was drawn.
   - A single quote opens a string only at a word's start, and an apostrophe
     between two letters never closes one (2026-10-03: `diff card's frame`
     painted `diff` as a command and the rest as a string).
@@ -287,6 +316,11 @@ docs/shots/        (0.10.0) one demo turn per palette, 100 columns on the owner'
   item: text touching a tint read as a glitch. A fence indented under an
   item is the item's own block: a card under the item's text, in from the
   marker, as wide as the text at most. A fence at the margin ends the list.
+  **(0.24.0)** A table indented under an item is the item's block too,
+  drawn under its text like a fence, blank line before it or not, as the
+  engine's own renderer does since 2.1.341. Before, its rows ran into the
+  item's text as raw pipes. A table at the margin ends the list; the
+  header waits for its separator before it is a table, as at the top.
 - Fence: a `blockBg` card, `paddingX 1`, sized to its widest line (floor
   60, cap M). Tabs expand to four spaces (the terminal skips a tab's cells
   without the tint). A blank line is one space so its row draws. Header
@@ -477,6 +511,13 @@ and reply blocks interleaved as the model made them, then the
   bodiless tool (`Read`) with no prose between (`turn.step` text chunks
   mark prose). Tree rows and their bodies sit 2 cells in from each edge
   (`TREE_INSET`), so the right column ends where the prose measure ends.
+- **(0.24.0)** A done row that did not fail links its path (`file_path`,
+  `path`, `notebook_path`) on the same terms as a path in prose (Inline).
+  A Read opens at its `offset`, an Edit at its patch's first changed line.
+  A folded group row stays the fold toggle; the link is on the tree row
+  inside it. Live 2026-12-09: a Read with offset 40 opened
+  `hooks/palette.ts:40`, and an Edit opened at line 12, the line it
+  changed.
 
 ### Bodies on the trunk
 
@@ -718,6 +759,10 @@ and reply blocks interleaved as the model made them, then the
   (It was the palette's `accent`, `ok`, `warn`; under a glass theme those
   slots carry the same palette colors, so nothing moves for a glass-theme
   user, and a rose-pine user sees their own mode colors.)
+- **(0.24.0)** In shell mode (`isShellMode`, engine 2.1.346, after `!`)
+  the line's text (`! for shell mode`) takes `bashBorder`, as the engine
+  draws it: the color of the `!` in the prompt box. In `meta` grey the cue
+  went quiet. An older engine sends no flag and the line stays as before.
 
 ### Background band (`AbovePrompt`)
 

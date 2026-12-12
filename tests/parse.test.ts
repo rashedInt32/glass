@@ -12,6 +12,14 @@ import { cleanHint } from '../hooks/chrome'
 
 const cp = (n: number) => String.fromCodePoint(n)
 
+test('printable ASCII measures as its length, as the segmenter would (0.24.0 fast path)', async () => {
+  for (const s of ['', ' ', 'hooks/stream.ts:20', 'MK01 Lighthouses guide ships.', '~`5ms` {a} [b] |c| ^_^ \\ ~']) expect(cellWidth(s)).toBe(s.length)
+  // SGR is still stripped first; a tab or wide text leaves the fast path
+  expect(cellWidth('\x1b[31mred\x1b[0m')).toBe(3)
+  expect(cellWidth('a\u4e2db')).toBe(4)
+  expect(cellWidth('caf\u00e9')).toBe(4)
+})
+
 test('cellWidth mirrors the engine ruler on the glyphs the mod draws', async () => {
   const cases: Array<[string, number]> = [
     ['cmd', 3],
@@ -297,4 +305,76 @@ test('0.5.2: nesting is the rank of the indent, numbers right-align, a card unde
   const q = parseMarkdown('> 1. Install:\n>    ```\n>    npm i\n>    ```\n> 2. Run')[0]
   if (q?.kind !== 'quote') throw new Error('expected a quote')
   expect(quoteRows(q.blocks, 80)).toBe(5)
+})
+
+test('0.24.0: a table indented under a list item is the item\'s block', async () => {
+  // no blank line, as replies usually type it: the item keeps its text, the
+  // table is its block, the next item is still an item
+  const tight = parseMarkdown('- item one\n  | a | b |\n  |---|---|\n  | 1 | 2 |\n- item two')
+  expect(tight.map(b => b.kind)).toEqual(['list'])
+  const list = tight[0]
+  if (list?.kind !== 'list') throw new Error('expected a list')
+  expect(list.items.map(it => inlineText(it.inlines))).toEqual(['item one', 'item two'])
+  const table = list.items[0]!.blocks?.[0]
+  if (table?.kind !== 'table') throw new Error('expected a table under the item')
+  expect(table.header.map(inlineText)).toEqual(['a', 'b'])
+  expect(table.rows.map(r => r.map(inlineText))).toEqual([['1', '2']])
+  // the raw text (the too-wide fallback) loses the item's indent
+  expect(table.raw).toBe('| a | b |\n|---|---|\n| 1 | 2 |')
+  expect(list.items[1]!.blocks).toBeUndefined()
+  // a blank line before and after, under a numbered item: one list, as before
+  // the table split it into list, table, list
+  const loose = parseMarkdown('1. First step\n\n   | Col | Val |\n   |-----|-----|\n   | a   | 1   |\n\n2. Second step')
+  expect(loose.map(b => b.kind)).toEqual(['list'])
+  if (loose[0]?.kind !== 'list') throw new Error('expected a list')
+  expect(loose[0].items.map(it => it.marker)).toEqual(['1.', '2.'])
+  expect(loose[0].items[0]!.blocks?.map(b => b.kind)).toEqual(['table'])
+  // a nested item gets the table it has under it
+  const nested = parseMarkdown('- a\n  - b\n    | x | y |\n    |---|---|\n    | 1 | 2 |')[0]
+  if (nested?.kind !== 'list') throw new Error('expected a list')
+  expect(nested.items[0]!.blocks).toBeUndefined()
+  expect(nested.items[1]!.blocks?.map(b => b.kind)).toEqual(['table'])
+})
+
+test('0.24.0: what a table under an item leaves alone', async () => {
+  // a table at the margin still ends the list
+  expect(parseMarkdown('- a\n| x | y |\n|---|---|\n| 1 | 2 |').map(b => b.kind)).toEqual(['list', 'table'])
+  // streaming: the header before its separator arrives is the item's text
+  const early = parseMarkdown('- item\n  | a | b |')[0]
+  if (early?.kind !== 'list') throw new Error('expected a list')
+  expect(inlineText(early.items[0]!.inlines)).toBe('item\n| a | b |')
+  expect(early.items[0]!.blocks).toBeUndefined()
+  // an item with a pipe in it ends the rows: it is the next item, not a row
+  const piped = parseMarkdown('- a\n  | x |\n  |---|\n  | 1 |\n- b | c')[0]
+  if (piped?.kind !== 'list') throw new Error('expected a list')
+  expect(piped.items.map(it => inlineText(it.inlines))).toEqual(['a', 'b | c'])
+  const t0 = piped.items[0]!.blocks?.[0]
+  if (t0?.kind !== 'table') throw new Error('expected a table')
+  expect(t0.rows.length).toBe(1)
+  // a cell count that does not match the separator stays the item's text
+  const odd = parseMarkdown('- a\n  | x | y |\n  |---|\n- b')[0]
+  if (odd?.kind !== 'list') throw new Error('expected a list')
+  expect(odd.items[0]!.blocks).toBeUndefined()
+  // top-level tables are unchanged, rows that look like items included
+  const top = parseMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n- x | y')
+  expect(top.map(b => b.kind)).toEqual(['table'])
+  if (top[0]?.kind !== 'table') throw new Error('expected a table')
+  expect(top[0].rows.length).toBe(2)
+})
+
+test('0.24.0: a spacing mark takes a cell, as the engine counts it', async () => {
+  const cps = (...n: number[]) => String.fromCodePoint(...n)
+  // read off the engine's own tables on 2.1.346, each pair four times
+  expect(cellWidth(cps(0x995, 0x9be).repeat(4))).toBe(8) // Bengali ka + aa sign (Mc)
+  expect(cellWidth(cps(0xb95, 0xbca).repeat(4))).toBe(8) // Tamil ka + o sign (Mc)
+  expect(cellWidth(cps(0xe17, 0xe33).repeat(4))).toBe(8) // Thai tho + SARA AM
+  expect(cellWidth(cps(0xff76, 0xff9e).repeat(4))).toBe(8) // halfwidth ka + voiced mark
+  expect(cellWidth(cps(0xeb3))).toBe(1) // Lao SARA AM
+  expect(cellWidth(cps(0xff9f))).toBe(1) // halfwidth semi-voiced mark
+  // a nonspacing mark and a virama still count nothing
+  expect(cellWidth(cps(0x915, 0x941).repeat(4))).toBe(4)
+  expect(cellWidth(cps(0x915, 0x94d, 0x937).repeat(4))).toBe(8)
+  // the two lines the live A/B measured: the engine boxed them at 18 and 10
+  expect(cellWidth(cps(0x986, 0x9ae, 0x9bf, 0x20, 0x9ac, 0x9be, 0x982, 0x9b2, 0x9be, 0x9af, 0x9bc, 0x20, 0x997, 0x9be, 0x9a8, 0x20, 0x997, 0x9be, 0x987))).toBe(18)
+  expect(cellWidth(cps(0x928, 0x92e, 0x938, 0x94d, 0x924, 0x947, 0x20, 0x926, 0x941, 0x928, 0x93f, 0x92f, 0x93e))).toBe(10)
 })

@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, RenderElement, Register } from 'claude-code'
 
 import type { GlassAgent, GlassCall, GlassPrompt, GlassServerTool, GlassTurn } from '../types'
-import { MAX_PAINTED_LINES, cleanHint, renderHint, clockCells, fmtToolTime, isEditTool, toolText, setCwd, renderAgentLaunch, renderBand, renderBashResult, renderDiff, renderEventRow, renderGroupRow, renderMessageRow, renderNoOutput, renderServerToolRows, renderShot, renderSkillLoad, shotCells, renderToolError, renderToolOutput, renderTreeRow, renderTurnEnd, renderUserRow } from './chrome'
+import { MAX_PAINTED_LINES, cleanHint, renderHint, clockCells, fmtToolTime, isEditTool, toolText, setCwd, renderAgentLaunch, renderBand, renderBashResult, renderDiff, renderEventRow, renderGroupRow, renderMessageRow, renderNoOutput, renderServerToolRows, renderShot, renderSkillLoad, shotCells, renderToolError, renderToolOutput, renderTreeRow, renderTurnEnd, renderUserRow, toolLine } from './chrome'
 import type { ChangedFile, Hunk } from './chrome'
 import { G } from './glyphs'
 import { parseMarkdown } from './markdown'
@@ -13,6 +13,7 @@ import { groundHex, grounded, themeFileName, themeFor, themeJson, themeSetting }
 import { choicesFor, clear, gather, parseArgs, planFrom, reportText, rootsFor } from './storage'
 import { writeIntent } from './prose'
 import { renderReply } from './render'
+import type { FileLink } from './render'
 import { StreamStore, flushShows, markerFor, tailFit, tailRows } from './stream'
 import { CONVERTIBLE, hashOf, namedIn, pictureOf, pictureReadOrder, readPath, shotFromPng } from './shot'
 import type { Picture, Shot } from './shot'
@@ -44,6 +45,11 @@ const HISTORY = 48
 const PARSED_MAX = 64
 // how long a landing reply waits for the live box to drop it (0.23.0)
 const BOX_WAIT_MS = 250
+// file links (0.24.0): the engine's click-to-view width floor, stats one
+// reply may start, and the cache's cap
+const LINK_COLUMNS = 110
+const FILE_STATS_MAX = 40
+const FILE_CACHE_MAX = 2048
 const ANSWER_MAX = 20000
 
 const ESC = String.fromCodePoint(0x1b)
@@ -195,6 +201,65 @@ function bashBody(t: Elements['terminal'], p: Palette, output: unknown, isErrore
   if (text === '') return renderNoOutput(t, p)
   if (text.includes(ESC)) return null
   return renderToolOutput(t, p, lines, { columns: cols, maxLines })
+}
+
+// File links (0.24.0): a file path in a reply or a tool row opens in the
+// engine's file viewer beside the chat (click-to-view, engine 2.1.335). The
+// engine offers it in fullscreen, outside VS Code, in a git working copy, at
+// 110 columns or more; glass links on the same terms, and only a path that
+// stats as a file. `isFile` caches the stats; a miss stays false until the
+// next turn, when a Write may have made it.
+let inRepo = false
+let inVsCode = false
+let sessionDir = ''
+const isFile = new Map<string, boolean>()
+function linkable(e: { surface?: string; viewport?: { isFullscreen?: boolean; columns?: number } }): boolean {
+  return e.surface === 'terminal' && e.viewport?.isFullscreen === true && inRepo && !inVsCode && (e.viewport?.columns ?? 0) >= LINK_COLUMNS
+}
+// a path as the viewer opens it: absolute, normalized, URL-encoded. A path
+// with `#`, `?` or `%` stays plain rather than be guessed at
+function fileUrl(path: string): { path: string; href: string } | null {
+  if (/[#?%\n]/.test(path)) return null
+  const abs = path.startsWith('/') ? path : path.startsWith('~/') ? (home ? home + path.slice(1) : '') : sessionDir ? `${sessionDir}/${path}` : ''
+  if (abs === '') return null
+  try {
+    const url = new URL('file://' + abs)
+    return { path: decodeURIComponent(url.pathname), href: url.href }
+  } catch {
+    return null
+  }
+}
+const lineHash = (line: number | null) => (line && line > 0 ? `#L${line}` : '')
+// what the cache knows: an href, or null with an unseen path put in `missed`
+function linkFrom(missed: Set<string>): FileLink {
+  return (path, line) => {
+    const url = fileUrl(path)
+    if (!url) return null
+    const known = isFile.get(url.path)
+    if (known === undefined) missed.add(url.path)
+    return known ? url.href + lineHash(line) : null
+  }
+}
+// stats the paths (at most FILE_STATS_MAX), true when any is a file
+async function statFiles($: EngineInterface, paths: Iterable<string>): Promise<boolean> {
+  if (isFile.size > FILE_CACHE_MAX) isFile.clear()
+  const list = [...paths].slice(0, FILE_STATS_MAX)
+  const found = await Promise.all(list.map(async path => {
+    const file = await $.fs.stat(path).then(st => st.kind === 'file', () => false)
+    isFile.set(path, file)
+    return file
+  }))
+  return found.includes(true)
+}
+// a done tool row's path, as subjectNodes draws it: a Read opens at its
+// offset, an Edit at its first changed line
+async function toolHref($: EngineInterface, input: unknown, output: unknown): Promise<string | null> {
+  const args = (input ?? {}) as Record<string, unknown>
+  const raw = [args.file_path, args.path, args.notebook_path].find((v): v is string => typeof v === 'string' && v !== '')
+  const url = raw ? fileUrl(raw) : null
+  if (!url) return null
+  if (!isFile.has(url.path)) await statFiles($, [url.path])
+  return isFile.get(url.path) ? url.href + lineHash(toolLine(args, output)) : null
 }
 
 // Screenshots draw outside tmux only (0.6.0): inside it the engine's text
@@ -556,10 +621,13 @@ export const register: Register = (on, options) => {
     inTmux = !forced && Boolean(await $.env.get('TMUX').catch(() => undefined))
     home = (await $.env.get('HOME').catch(() => undefined)) ?? ''
     try {
-      setCwd(await $.session.cwd())
+      sessionDir = (await $.session.cwd()).replace(/\/+$/, '')
     } catch {
-      setCwd('')
+      sessionDir = ''
     }
+    setCwd(sessionDir)
+    inVsCode = (await $.env.get('TERM_PROGRAM').catch(() => undefined)) === 'vscode'
+    inRepo = (await $.vcs.detect({ path: '.' }).catch(() => null)) !== null
     try {
       commands = new Set((await $.command.list()).map(c => c.name))
     } catch {
@@ -654,15 +722,22 @@ export const register: Register = (on, options) => {
     // box; the last flush changes this row's text, so it is asked again
     const mine = real !== undefined && fullscreen === false ? streams.idFor(e0.props.text) : undefined
     if (mine !== undefined && mine === liveId) return t.Box({ display: 'none', children: [] })
-    // no bullet: the assistant header under the user row carries it
-    const reply = renderReply(t, parse(text), palette, {
+    // no bullet: the assistant header under the user row carries it. With
+    // file links on, a path the cache has not seen draws plain and gets a
+    // stat; the reply draws again if any is a file (0.24.0)
+    const missed = new Set<string>()
+    const links = linkable(e)
+    const draw = () => renderReply(t, parse(text), palette, {
       first: e.props.isFirstOfReply,
       columns: e.viewport?.columns ?? 80,
       marks,
       // a compaction summary (read-only flag, passed on untouched; typed from
       // 2.1.295 on, so read loosely for older type layouts)
       summary: (e.props as { isSummary?: unknown }).isSummary === true,
+      ...(links ? { fileLink: linkFrom(missed) } : {}),
     })
+    let reply = draw()
+    if (missed.size > 0 && (await statFiles($, missed))) reply = draw()
     // the box still shows this reply: land with the draw that drops it. A
     // draw hook may not write state, so the wait is for the box's own redraw
     // after the last flush, capped so a lost redraw costs at most a frame
@@ -748,7 +823,8 @@ export const register: Register = (on, options) => {
     const air = !(order && at > 0 && COMPACT.has(e.props.tool) && order[at - 1]!.tool === e.props.tool && !order[at]!.afterText)
     const started = liveCalls.get(id)
     const clock = e.props.isRunning && started ? clockCells((await $.clock.now()) - started.t0, palette.meta) : undefined
-    const row = renderTreeRow(t, palette, e.props, { durationMs: callMs.get(id) ?? null, air, ...(clock ? { clock } : {}) })
+    const fileHref = linkable(e) && !e.props.isRunning && !e.props.isErrored ? await toolHref($, e.props.input, e.props.output) : null
+    const row = renderTreeRow(t, palette, e.props, { durationMs: callMs.get(id) ?? null, air, ...(clock ? { clock } : {}), ...(fileHref ? { fileHref } : {}) })
     if (grouped.has(id) && (e.props.tool === 'Edit' || e.props.tool === 'Write') && !e.props.isRunning && !e.props.isErrored) {
       const card = editCard(t, palette, e.props.output, e.props.input, e.viewport?.columns ?? 80)
       if (card) return t.Box({ flexDirection: 'column', children: [row, card] })
@@ -923,6 +999,8 @@ export const register: Register = (on, options) => {
     live.turnId = e.turnId
     live.active = true
     liveId = null
+    // a path missing last turn may be there now
+    for (const [path, file] of isFile) if (!file) isFile.delete(path)
     await update($, streaming, () => null)
     await update($, liveTurn, () => e.turnId)
     live.startedAt = await $.clock.now()
@@ -1157,7 +1235,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'PromptHint' }, ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
     const h = cleanHint(e.props.hint)
-    return h ? renderHint($.ui.resolve(e), palette, h) : next(e)
+    return h ? renderHint($.ui.resolve(e), palette, h, e.props.isShellMode === true) : next(e)
   })
 
   // ---- spinner: the action count while tools run -------------------------

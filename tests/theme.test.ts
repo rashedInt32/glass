@@ -118,6 +118,7 @@ test('the forward slot names are the engine keys, spelled exactly', async () => 
     planMode: 'planMode',
     autoAccept: 'autoAccept',
     warning: 'warning',
+    bashBorder: 'bashBorder',
     diffAdded: 'diffAdded',
     diffRemoved: 'diffRemoved',
     diffAddedWord: 'diffAddedWord',

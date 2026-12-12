@@ -10,7 +10,8 @@ export type Inline =
   | { kind: 'bold' | 'italic' | 'strike'; children: Inline[] }
   | { kind: 'link'; text: string; href: string }
 
-// `blocks`: fences indented under the item, drawn under its text (0.4.22)
+// `blocks`: fences (0.4.22) and tables (0.24.0) indented under the item,
+// drawn under its text
 export type ListItem = { depth: number; marker: string; task?: 'todo' | 'done'; inlines: Inline[]; blocks?: Block[] }
 export type CalloutRow = { label: string; inlines: Inline[] }
 export type Align = 'left' | 'center' | 'right'
@@ -68,6 +69,8 @@ export function parseMarkdown(input: string): Block[] {
     const sep = lines[idx + 1]
     return l !== undefined && sep !== undefined && l.includes('|') && TABLE_SEP_RE.test(sep) && splitRow(sep).length === splitRow(l).length
   }
+  // a table indented under a list item; one at the margin ends the list
+  const isItemTable = (idx: number) => /^\s/.test(lines[idx] ?? '') && isTableStart(idx)
   const startsBlock = (idx: number) => {
     const l = lines[idx]!
     return (
@@ -104,15 +107,9 @@ export function parseMarkdown(input: string): Block[] {
       continue
     }
     if (isTableStart(i)) {
-      const start = i
-      const header = splitRow(line)
-      const align = splitRow(lines[i + 1]!).map(alignOf)
-      i += 2
-      const rows: Inline[][][] = []
-      while (i < lines.length && lines[i]!.trim() !== '' && lines[i]!.includes('|')) {
-        rows.push(splitRow(lines[i++]!).map(parseInline))
-      }
-      blocks.push({ kind: 'table', header: header.map(parseInline), align, rows, raw: lines.slice(start, i).join('\n') })
+      const table = readTable(lines, i, false)
+      blocks.push(table.block)
+      i = table.next
       continue
     }
     if (QUOTE_RE.test(line)) {
@@ -137,8 +134,9 @@ export function parseMarkdown(input: string): Block[] {
         const l = lines[i]!
         if (l.trim() === '') {
           // a blank inside an item's fence is the fence's; otherwise the
-          // list goes on only into another item
-          if (i + 1 < lines.length && (LIST_RE.test(lines[i + 1]!) || ITEM_FENCE_RE.test(lines[i + 1]!)) && items.length > 0) {
+          // list goes on only into another item, or into a fence or a table
+          // indented under the item
+          if (i + 1 < lines.length && (LIST_RE.test(lines[i + 1]!) || ITEM_FENCE_RE.test(lines[i + 1]!) || isItemTable(i + 1)) && items.length > 0) {
             i++
             continue
           }
@@ -165,6 +163,14 @@ export function parseMarkdown(input: string): Block[] {
             body.push(row.slice(Math.min(indent, row.length - row.trimStart().length)))
           }
           items[items.length - 1]!.blocks.push({ kind: 'code', lang: fence[3] ?? '', source: body.join('\n') })
+        } else if (items.length > 0 && isItemTable(i)) {
+          // a table typed under the item draws as a table under its text, as
+          // the engine's own renderer does since 2.1.341 (0.24.0); before,
+          // its rows ran into the item's text as raw pipes
+          const table = readTable(lines, i, true)
+          items[items.length - 1]!.blocks.push(table.block)
+          i = table.next
+          continue
         } else if (/^\s+\S/.test(l) && items.length > 0) {
           items[items.length - 1]!.text += '\n' + l.trim()
         } else {
@@ -195,6 +201,22 @@ export function parseMarkdown(input: string): Block[] {
     blocks.push(paragraphBlock(para))
   }
   return mergeCallouts(blocks)
+}
+
+// A table from its header line at `start`: rows run to a blank line or a
+// line with no pipe. Under a list item a row also stops at the next item,
+// and the raw text loses the item's indent, so the engine's Markdown (the
+// fallback for a table too wide to draw) reads it as a table.
+function readTable(lines: string[], start: number, inItem: boolean): { block: Block; next: number } {
+  const header = splitRow(lines[start]!)
+  const align = splitRow(lines[start + 1]!).map(alignOf)
+  let i = start + 2
+  const rows: Inline[][][] = []
+  while (i < lines.length && lines[i]!.trim() !== '' && lines[i]!.includes('|') && !(inItem && LIST_RE.test(lines[i]!))) {
+    rows.push(splitRow(lines[i++]!).map(parseInline))
+  }
+  const raw = lines.slice(start, i).map(l => (inItem ? l.trim() : l)).join('\n')
+  return { block: { kind: 'table', header: header.map(parseInline), align, rows, raw }, next: i }
 }
 
 // `| a | b |` -> ['a', 'b']; a `\|` inside a cell stays a pipe

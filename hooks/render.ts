@@ -23,7 +23,16 @@ type Ctx = {
   m: number
   /** a color for plain prose, when the block mutes it (a quote's `meta`) */
   tone?: string
+  /** the link a path opens, null for none (RenderOptions.fileLink) */
+  link?: FileLink
 }
+
+/**
+ * The `file:` link a path in a reply opens, with `#L<line>` when it names a
+ * line; null leaves the path plain. A click opens the file beside the chat
+ * where Claude Code can show it (0.24.0).
+ */
+export type FileLink = (path: string, line: number | null) => string | null
 
 export type RenderOptions = {
   /** the first text block of a reply: keeps a blank row above */
@@ -33,6 +42,8 @@ export type RenderOptions = {
   marks: boolean
   /** a compaction summary (0.5.0): one faint ` . summary` row closes the reply, as the engine's own mark reads */
   summary?: boolean
+  /** paths in prose and inline code become links (0.24.0); absent, none do */
+  fileLink?: FileLink
 }
 
 const LABEL_WIDTH = 8
@@ -123,7 +134,7 @@ function cardWidth(m: number, content: number): number {
 }
 
 export function renderReply(t: Table, blocks: Block[], p: Palette, o: RenderOptions): RenderElement {
-  const c: Ctx = { t, p, m: measure(o.columns) }
+  const c: Ctx = { t, p, m: measure(o.columns), ...(o.fileLink ? { link: o.fileLink } : {}) }
   const rows: RenderElement[] = []
   let prev: Block['kind'] | null = null
   blocks.forEach((b, i) => {
@@ -698,8 +709,10 @@ function renderWords(c: Ctx, text: string): RenderNode[] {
     if (path) {
       buf += lead
       flush()
-      out.push(t.Text({ color: p.path, children: cut(path.path) }))
-      if (path.lineno) out.push(t.Text({ color: p.num, children: [path.lineno] }))
+      const drawn = [t.Text({ color: p.path, children: cut(path.path) }), ...(path.lineno ? [t.Text({ color: p.num, children: [path.lineno] })] : [])]
+      const href = c.link?.(path.path, lineOf(path.lineno)) ?? null
+      if (href) out.push(t.Link({ href, children: drawn }))
+      else out.push(...drawn)
       buf += tail
       continue
     }
@@ -743,6 +756,17 @@ function renderCode(c: Ctx, code: string): RenderElement {
       children: spans.flatMap((s): RenderNode[] => (s.kind === 'plain' ? cut(s.text) : [t.Text({ color: p[s.kind], children: cut(s.text) })])),
     })
   }
-  if (PATH_RE.test(code)) return t.Text({ color: p.path, children: cut(code) })
+  if (PATH_RE.test(code)) {
+    const drawn = t.Text({ color: p.path, children: cut(code) })
+    const path = c.link ? pathLike(code) : null
+    const href = path ? c.link!(path.path, lineOf(path.lineno)) : null
+    return href ? t.Link({ href, children: [drawn] }) : drawn
+  }
   return t.Text({ color: p.code, children: cut(code) })
+}
+
+// `:42` or `:42:7` after a path: the line, else null
+function lineOf(lineno: string): number | null {
+  const n = parseInt(lineno.slice(1), 10)
+  return Number.isFinite(n) && n > 0 ? n : null
 }

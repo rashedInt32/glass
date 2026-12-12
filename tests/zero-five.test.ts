@@ -100,3 +100,23 @@ test('the hint line: the mode word names the theme slot for its mode', async () 
   expect(mode('something else')).toBe(p.meta)
   expect(colorsOf(renderHint(t, p, { vim: '-- INSERT --', rest: 'plan mode on' }))[0]).toBe(p.accentUser)
 })
+
+test('0.24.0: in shell mode the hint takes bashBorder, the color of the ! in the prompt box', async () => {
+  const shell = renderHint(t, p, { vim: '-- INSERT --', rest: '! for shell mode' }, true)
+  expect(colorsOf(shell)).toEqual([p.accentUser, 'bashBorder'])
+  expect(flat(shell)).toBe('-- INSERT --  ! for shell mode')
+  // out of shell mode nothing changes: the same words stay meta grey
+  expect(colorsOf(renderHint(t, p, { vim: '-- INSERT --', rest: '! for shell mode' })).at(-1)).toBe(p.meta)
+  // shell wins over a mode word the line may still carry
+  expect(colorsOf(renderHint(t, p, { vim: '', rest: 'auto mode on' }, true))).toEqual(['bashBorder'])
+})
+
+test('0.24.0: a table typed under a list item draws as a table, not raw pipes', async () => {
+  const md = '- item one\n  | name | n |\n  |---|---:|\n  | alpha | 1 |\n- item two'
+  const all = strings(renderReply(t, parseMarkdown(md), p, { first: true, columns: 80, marks: false }))
+  const text = all.join('')
+  expect(text).not.toContain('|')
+  expect(text).toContain('item one')
+  expect(text).toContain('item two')
+  for (const cell of ['name', 'alpha']) expect(all.some(s => s.includes(cell))).toBe(true)
+})

@@ -341,6 +341,8 @@ export type TreeOptions = {
   air?: boolean
   /** while running: the clock's first cells (clockCells); a ticker blits the rest */
   clock?: string
+  /** the `file:` link the row's path opens beside the chat (0.24.0); absent, plain */
+  fileHref?: string
 }
 
 function str(args: Record<string, unknown>, k: string): string | null {
@@ -350,7 +352,7 @@ function str(args: Record<string, unknown>, k: string): string | null {
 // the subject of a row: a Bash command tokenized, live or done (the owner
 // liked the colors on the done row, 2026-10-05); other subjects step down
 // to faint once done
-function subjectNodes(t: Table, p: Palette, tool: string, input: unknown, live: boolean): RenderNode[] {
+function subjectNodes(t: Table, p: Palette, tool: string, input: unknown, live: boolean, fileHref?: string): RenderNode[] {
   const args = (input ?? {}) as Record<string, unknown>
   const out: RenderNode[] = []
   const command = tool === 'Bash' ? str(args, 'command') : null
@@ -365,7 +367,10 @@ function subjectNodes(t: Table, p: Palette, tool: string, input: unknown, live: 
   const other = str(args, 'pattern') ?? str(args, 'query') ?? str(args, 'description') ?? str(args, 'skill') ?? str(args, 'prompt') ?? str(args, 'command')
   // a done row steps everything after the name down to faint, paths included
   if (other && !path) out.push(t.Text({ ...(live ? {} : { color: p.faint }), children: [safeText(other.replace(/\s*\n\s*/g, ' '), 200)] }))
-  if (path) out.push(t.Text({ color: live ? p.path : p.faint, children: [safeText(rel(path), 400)] }))
+  if (path) {
+    const drawn = t.Text({ color: live ? p.path : p.faint, children: [safeText(rel(path), 400)] })
+    out.push(fileHref ? t.Link({ href: fileHref, children: [drawn] }) : drawn)
+  }
   if (url) out.push(t.Text({ color: live ? p.url : p.faint, underline: live, children: [safeText(url, 400)] }))
   if (other && path) out.push(t.Text({ color: live ? p.meta : p.faint, children: [sep + safeText(other.replace(/\s*\n\s*/g, ' '), 200)] }))
   return out
@@ -398,7 +403,7 @@ export function renderTreeRow(t: Table, p: Palette, row: TreeRow, o: TreeOptions
   // the tick in `ok`: a meta tick was tried and the owner wanted the green
   // back (2026-10-11)
   const markColor = live ? p.meta : failed ? p.err : p.ok
-  const subject = subjectNodes(t, p, row.tool, row.input, live)
+  const subject = subjectNodes(t, p, row.tool, row.input, live, o.fileHref)
   const tail: RenderNode[] = []
   if (!live && row.tool === 'Bash') {
     // the count only once the body folds: a three-line body is its own count
@@ -536,6 +541,17 @@ export type DiffOptions = {
 // rows a diff body draws before folding the rest into a count
 const MAX_DIFF_ROWS = 200
 const DIFF_MIN = 60
+
+// the line a tool row's link opens at: a Read's offset, an Edit's first
+// changed line (its patch's first hunk, past the context above the change)
+export function toolLine(args: Record<string, unknown>, output: unknown): number | null {
+  if (typeof args.offset === 'number' && args.offset > 1) return Math.floor(args.offset)
+  const patch = (output as { structuredPatch?: unknown } | undefined)?.structuredPatch
+  const h = Array.isArray(patch) ? (patch[0] as Partial<Hunk> | undefined) : undefined
+  if (!h || typeof h.newStart !== 'number' || !Array.isArray(h.lines)) return null
+  const lead = h.lines.findIndex(l => typeof l === 'string' && (l.startsWith('+') || l.startsWith('-')))
+  return h.newStart + Math.max(0, lead)
+}
 
 // An Edit's `structuredPatch` as glass draws it, in place of the engine's
 // own diff panel (owner's request, 2026-10-03, after Empryo's card): a
@@ -1199,9 +1215,20 @@ const MODE_RE = /mode on|accept edits on|plan mode/i
 // the vim mode in `accentUser` (the person's own color: typing is theirs),
 // the permission mode in the active theme's own slot for it (0.5.0: the
 // engine's panels and glass agree under any theme): plan `planMode`,
-// accepting edits `autoAccept`, auto and bypass `warning`; anything else `meta`
-export function renderHint(t: Table, p: Palette, h: { vim: string; rest: string }): RenderElement {
-  const modeColor = /auto|bypass/i.test(h.rest) ? THEME.warning : /plan/i.test(h.rest) ? THEME.planMode : /accept/i.test(h.rest) ? THEME.autoAccept : p.meta
+// accepting edits `autoAccept`, auto and bypass `warning`; anything else `meta`.
+// In shell mode (after `!`) the line is `! for shell mode` in `bashBorder`,
+// as the engine draws it: the color of the `!` in the prompt box (0.24.0;
+// meta grey hid the cue)
+export function renderHint(t: Table, p: Palette, h: { vim: string; rest: string }, shell = false): RenderElement {
+  const modeColor = shell
+    ? THEME.bashBorder
+    : /auto|bypass/i.test(h.rest)
+      ? THEME.warning
+      : /plan/i.test(h.rest)
+        ? THEME.planMode
+        : /accept/i.test(h.rest)
+          ? THEME.autoAccept
+          : p.meta
   return t.Text({
     wrap: 'truncate-end',
     children: [

@@ -58,7 +58,9 @@ The same turn under each palette: pick one with `/config` under Glass.
   --follow-tags` paints, `make sure the build passes` does not).
 - **Paths and links anywhere.** `src/main.rs:42:7` with its line number in
   the number color, `README.md`, `.gitignore`, `~/.config/app.toml`. URLs
-  underlined; `https` links are real OSC 8 links.
+  underlined; `https` links are real OSC 8 links. In fullscreen, a click
+  on a file path in a reply or a tool row opens it in Claude's file viewer
+  at its line.
 - **A Bottom line card.** A reply opening with `**Bottom line**` (or
   `**Bottom line:**`) and
   `Verified:` / `Issue:` / `Fix:` rows becomes a tinted card with a thin

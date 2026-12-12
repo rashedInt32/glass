@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Elements, RenderElement, RenderNode } from 'claude-code'
 import type { GlassAgent } from '../types'
 
-import { CLOCK_CELLS, callScope, clip, clockCells, renderAgentLaunch, fmtCost, fmtDuration, fmtToolTime, renderBand, renderBashResult, renderDiff, renderEventRow, renderGroupRow, renderMessageRow, renderServerToolRows, renderSkillLoad, renderToolOutput, renderTreeRow, renderTurnEnd, renderUserRow, safeText, setCwd, toolLabel } from '../hooks/chrome'
+import { CLOCK_CELLS, callScope, clip, clockCells, renderAgentLaunch, fmtCost, fmtDuration, fmtToolTime, renderBand, renderBashResult, renderDiff, renderEventRow, renderGroupRow, renderMessageRow, renderServerToolRows, renderSkillLoad, renderToolOutput, renderTreeRow, renderTurnEnd, renderUserRow, safeText, setCwd, toolLabel, toolLine } from '../hooks/chrome'
 import { G } from '../hooks/glyphs'
 import { codeColor, highlight, highlightLine, langOf } from '../hooks/highlight'
 import { parseMarkdown } from '../hooks/markdown'
@@ -1121,4 +1121,51 @@ test('the tip card bar runs every wrapped row on a narrow terminal', async () =>
 
 test('the pencil is one cell', async () => {
   expect(cellWidth(G.pencil)).toBe(1)
+})
+
+// ---- file links (0.24.0) -------------------------------------------------
+
+const links = (node: RenderNode) => elements(node as RenderElement).filter(n => n.type === 'Link').map(n => ({ href: n.props.href as string, text: flat(n as unknown as RenderNode) }))
+
+test('a reply links a path only when given a fileLink, with its line', async () => {
+  const md = 'See hooks/stream.ts:20 and `hooks/width.ts` and `git status` and http://x.dev'
+  const asked: Array<[string, number | null]> = []
+  const fileLink = (path: string, line: number | null) => {
+    asked.push([path, line])
+    return path === 'hooks/missing.ts' ? null : `file:///r/${path}${line ? '#L' + line : ''}`
+  }
+  // off: no Link at all, text the same
+  const plain = renderReply(t, parseMarkdown(md), p, { columns: 100, marks: false })
+  expect(links(plain)).toEqual([])
+  const on = renderReply(t, parseMarkdown(md), p, { columns: 100, marks: false, fileLink })
+  expect(flat(on)).toBe(flat(plain))
+  expect(links(on)).toEqual([
+    { href: 'file:///r/hooks/stream.ts#L20', text: 'hooks/stream.ts:20' },
+    { href: 'file:///r/hooks/width.ts', text: 'hooks/width.ts' },
+  ])
+  // a shell command or a URL is never asked about
+  expect(asked.map(a => a[0])).toEqual(['hooks/stream.ts', 'hooks/width.ts'])
+  // a path the link says no to draws plain
+  const no = renderReply(t, parseMarkdown('See hooks/missing.ts now'), p, { columns: 100, marks: false, fileLink })
+  expect(links(no)).toEqual([])
+  expect(flat(no)).toContain('hooks/missing.ts')
+})
+
+test('a done tool row wraps its path in the link it is given', async () => {
+  setCwd('/r')
+  const base = { tool_use_id: 't1', tool: 'Read', input: { file_path: '/r/hooks/stream.ts' }, isErrored: false, isInterrupted: false, isRunning: false }
+  expect(links(renderTreeRow(t, p, base, { durationMs: 5 }))).toEqual([])
+  const row = renderTreeRow(t, p, base, { durationMs: 5, fileHref: 'file:///r/hooks/stream.ts#L40' })
+  expect(links(row)).toEqual([{ href: 'file:///r/hooks/stream.ts#L40', text: 'hooks/stream.ts' }])
+  expect(flat(row)).toBe(flat(renderTreeRow(t, p, base, { durationMs: 5 })))
+  setCwd('')
+})
+
+test('a tool link opens at a Read offset or an Edit first changed line', async () => {
+  expect(toolLine({ offset: 40 }, undefined)).toBe(40)
+  expect(toolLine({ offset: 1 }, undefined)).toBeNull()
+  expect(toolLine({}, undefined)).toBeNull()
+  expect(toolLine({}, { structuredPatch: [{ oldStart: 10, newStart: 12, lines: [' a', ' b', ' c', '-d', '+e', ' f'] }] })).toBe(15)
+  expect(toolLine({}, { structuredPatch: [{ oldStart: 1, newStart: 1, lines: ['+x'] }] })).toBe(1)
+  expect(toolLine({}, { structuredPatch: 'nope' })).toBeNull()
 })
