@@ -7,9 +7,10 @@ import type { ChangedFile, Hunk, TurnView } from './chrome'
 import { G } from './glyphs'
 import { parseMarkdown } from './markdown'
 import type { Block } from './markdown'
-import { PALETTES, paletteNameOf, paletteNamed } from './palette'
+import { paletteNameOf, paletteNamed } from './palette'
 import type { Palette, PaletteName } from './palette'
-import { groundHex, grounded, themeFileName, themeFor, themeJson, themeSetting } from './theme'
+import { groundHex, grounded } from './theme'
+import { installTheme } from './install'
 import { choicesFor, clear, gather, parseArgs, planFrom, reportText, rootsFor } from './storage'
 import { writeIntent } from './prose'
 import { renderPlan, renderReply } from './render'
@@ -125,44 +126,6 @@ async function showView($: EngineInterface, v: { agentId?: string }): Promise<vo
   }
 }
 
-// Writes a palette's theme to ~/.claude/themes/glass-<palette>.json and
-// selects it (0.5.0). The one file glass writes outside its own folder:
-// the directory comes from HOME, the name from the closed palette list, the
-// content is serialised from hex-checked values. An existing entry under
-// that name that is not a regular file (a link, a directory) is left alone.
-// The owner's own theme files are never touched. Returns the line to show.
-// The engine prefixes a command's answer with the plugin's name, so the
-// lines carry none. The engine's `theme` row takes only its built-in names
-// from a plugin (seen 2.1.296: `takes one of: auto, dark, light, ...`), so
-// the select step is tried and, when refused, the answer names the one
-// settings.json line that selects a custom theme.
-async function installTheme($: EngineInterface, name: PaletteName, ground: unknown): Promise<string> {
-  const home = await $.env.get('HOME')
-  if (!home || !home.startsWith('/')) return 'HOME is not set, so no theme was written'
-  const dir = `${home}/.claude/themes`
-  const file = themeFileName(name)
-  const shown = `~/.claude/themes/${file}`
-  try {
-    const hit = (await $.fs.list(dir)).find(x => x.name === file)
-    if (hit && (hit.isLink || hit.kind !== 'file')) return `${shown} is not a regular file; nothing written`
-  } catch {
-    // no themes directory yet: the write creates it
-  }
-  try {
-    await $.fs.write(`${dir}/${file}`, themeJson(themeFor(grounded(PALETTES[name], ground), name)))
-  } catch {
-    return `could not write ${shown}`
-  }
-  const setting = themeSetting(name)
-  const byHand = `wrote ${shown}. A plugin cannot select a custom theme, so pick glass-${name} in /theme.`
-  try {
-    const r = await $.config.set({ key: 'theme', value: setting })
-    if (r.deny) return byHand
-  } catch {
-    return byHand
-  }
-  return `theme glass-${name} on (${shown})`
-}
 
 // A glass theme follows the palette (0.5.0) and the ground (0.20.0); any
 // other theme is left alone.
