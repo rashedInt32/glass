@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Elements, RenderElement, RenderNode } from 'claude-code'
 
 import { renderTurnEnd } from '../hooks/chrome'
-import { BARS, G } from '../hooks/glyphs'
+import { DOTS, G } from '../hooks/glyphs'
 import { PALETTES } from '../hooks/palette'
 import { cellWidth } from '../hooks/width'
 import type { GlassCall } from '../types'
@@ -17,30 +17,35 @@ const all = (node: RenderNode, type: string): Node[] =>
 const done = { turnId: 't1', durationMs: 0, tools: 0, edits: 0, failed: 0, inTokens: 0, cacheTokens: 0, outTokens: 0, costUsd: null, lastToolId: null, answer: '', startedAt: 0, finishedAt: 0 }
 const line = (calls: GlassCall[]) => renderTurnEnd(t, p, { turnId: 't1', calls, done: { ...done, tools: calls.length } })
 
-test('the eight bars are one cell each, shortest first', async () => {
-  expect(BARS.length).toBe(8)
-  expect(BARS.map(b => b.codePointAt(0))).toEqual([0x2581, 0x2582, 0x2583, 0x2584, 0x2585, 0x2586, 0x2587, 0x2588])
-  for (const b of BARS) expect(cellWidth(b)).toBe(1)
+test('the three dots are one cell each, smallest first', async () => {
+  expect(DOTS.map(d => d.codePointAt(0))).toEqual([0x2219, 0x2022, 0x25cf])
+  for (const d of DOTS) expect(cellWidth(d)).toBe(1)
 })
 
-test('a finished call is a bar as tall as its time; a failed one keeps its cross', async () => {
+test('a finished call is a dot as large as its time; a failed one keeps its cross', async () => {
   const tree = line([
     { id: 'a', tool: 'Read', status: 'ok', ms: 200 },
-    { id: 'b', tool: 'Bash', status: 'ok', ms: 30_000 },
+    { id: 'b', tool: 'Bash', status: 'ok', ms: 6_000 },
     { id: 'c', tool: 'Edit', status: 'failed', ms: 100 },
-    { id: 'd', tool: 'Edit', status: 'ok', ms: 900 },
+    { id: 'd', tool: 'Edit', status: 'ok', ms: 1_500 },
   ])
-  expect(text(tree).startsWith(`${BARS[0]} ${BARS[5]} ${G.cross}${BARS[1]}  4 actions`)).toBe(true)
+  expect(text(tree).startsWith(`${DOTS[0]} ${DOTS[2]} ${G.cross}${DOTS[1]}  4 actions`)).toBe(true)
   const colorOf = (glyph: string) => all(tree, 'Text').find(n => text(n as unknown as RenderNode) === glyph)?.props.color
-  expect(colorOf(BARS[5]!)).toBe(p.ok)
+  expect(colorOf(DOTS[0]!)).toBe(p.ok)
+  expect(colorOf(DOTS[2]!)).toBe(p.ok)
   expect(colorOf(G.cross)).toBe(p.err)
 })
 
-test('the scale is steps of time, from a blink to minutes', async () => {
-  const bar = (ms: number | null) => text(line([{ id: 'a', tool: 'Bash', status: 'ok', ms }])).slice(0, 1)
-  expect([null, 0, 299, 300, 999, 1000, 2999, 3000, 9999, 10_000, 29_999, 30_000, 59_999, 60_000, 179_999, 180_000, 3_600_000].map(bar)).toEqual(
-    [0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7].map(i => BARS[i]!),
-  )
+test('three sizes: under a second, under five, longer; a time not known is the middle one', async () => {
+  const dot = (ms: number | null) => text(line([{ id: 'a', tool: 'Bash', status: 'ok', ms }])).slice(0, 1)
+  expect([0, 999, 1000, 4999, 5000, 29_999, 30_000, 3_600_000].map(dot)).toEqual([0, 0, 1, 1, 2, 2, 2, 2].map(i => DOTS[i]!))
+  expect(dot(null)).toBe(DOTS[1]!)
+})
+
+test('a call of thirty seconds or more is the large dot in warn, as its tree row time is', async () => {
+  const colorOf = (ms: number) => all(line([{ id: 'a', tool: 'Bash', status: 'ok', ms }]), 'Text').find(n => text(n as unknown as RenderNode) === DOTS[2])?.props.color
+  expect(colorOf(29_999)).toBe(p.ok)
+  expect(colorOf(30_000)).toBe(p.warn)
 })
 
 test('a running call is still the hollow ring', async () => {

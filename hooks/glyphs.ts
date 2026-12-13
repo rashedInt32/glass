@@ -60,4 +60,9 @@ export const G = {
 }
 
 /** the dots line's bars, a call's time from a blink to minutes: LOWER ONE EIGHTH BLOCK U+2581 up to FULL BLOCK U+2588 */
-export const BARS = [0x2581, 0x2582, 0x2583, 0x2584, 0x2585, 0x2586, 0x2587, 0x2588].map(cp)
+// The dots line's three sizes, smallest first, all on the midline so the
+// failed cross sits level with them: BULLET OPERATOR U+2219, BULLET U+2022,
+// BLACK CIRCLE U+25CF. (Block bars, U+2581 to U+2588, shipped in 0.26.0: the
+// low ones read as underscores and neighbours merged into a line, live
+// 2026-12-13.)
+export const DOTS = [0x2219, 0x2022, 0x25cf].map(cp)

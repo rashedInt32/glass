@@ -3,7 +3,7 @@ import type { Elements, RenderElement, RenderNode } from 'claude-code'
 import type { GlassAgent } from '../types'
 
 import { CLOCK_CELLS, callScope, clip, clockCells, renderAgentLaunch, fmtCost, fmtDuration, fmtToolTime, renderBand, renderBashResult, renderDiff, renderEventRow, renderGroupRow, renderMessageRow, renderServerToolRows, renderSkillLoad, renderToolOutput, renderTreeRow, renderTurnEnd, renderUserRow, safeText, setCwd, toolLabel, toolLine } from '../hooks/chrome'
-import { BARS, G } from '../hooks/glyphs'
+import { DOTS, G } from '../hooks/glyphs'
 import { codeColor, highlight, highlightLine, langOf } from '../hooks/highlight'
 import { parseMarkdown } from '../hooks/markdown'
 import { quoteRows, renderReply } from '../hooks/render'
@@ -70,8 +70,8 @@ test('a user row: its time, then the assistant header and the dots line once the
   // live: the counts by tool, no chevron, no Copy
   const liveRow = flat(renderUserRow(t, p, { text: 'hello', submittedAt: 0, startedAt: 60_000, turn: { turnId: 'x', calls, done: null }, columns: 80 }))
   expect(liveRow).toContain(G.fisheye + ' Claude')
-  // a finished call is a bar as tall as its time (tests/timeline-dots.test.ts)
-  expect(liveRow).toContain(BARS[1]! + G.cross + ' ' + G.hollow)
+  // a finished call is a dot as large as its time (tests/timeline-dots.test.ts)
+  expect(liveRow).toContain(DOTS[0]! + G.cross + ' ' + G.hollow)
   expect(liveRow).toContain('1 failed')
   expect(liveRow).toContain('Bash ' + G.times + '2')
   expect(liveRow).not.toContain(G.down)
@@ -104,7 +104,7 @@ test('the main screen turn end: always a blank row and one line; the done dots l
   const done = renderTurnEnd(t, p, { turnId: 'x', calls, done: turn })
   expect(shape(done)).toEqual({ marginTop: 1, rows: 1 })
   const text = flat(done)
-  expect(text).toContain(BARS[1]! + G.cross)
+  expect(text).toContain(DOTS[0]! + G.cross)
   expect(text).toContain('17 actions')
   expect(text).toContain('2 failed')
   // the main screen turns no mouse mode on: no chevron, no Copy
@@ -745,7 +745,7 @@ test('the dots line past 16 calls: the first 12 dots, +N, and the summary still 
   const row = flat(renderUserRow(t, p, { text: 'x', submittedAt: 0, startedAt: 0, turn: { turnId: 'x', calls, done: null }, columns: 80 }))
   expect(row).toContain(' +33')
   expect(row).toContain('1 failed')
-  expect([...row].filter(ch => BARS.includes(ch) || ch === G.cross).length).toBe(12)
+  expect([...row].filter(ch => DOTS.includes(ch) || ch === G.cross).length).toBe(12)
   // sixteen or fewer: every dot
   const few = flat(renderUserRow(t, p, { text: 'x', submittedAt: 0, startedAt: 0, turn: { turnId: 'x', calls: calls.slice(0, 16), done: null }, columns: 80 }))
   expect(few).not.toContain('+')
