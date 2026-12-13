@@ -15,6 +15,7 @@ import { writeIntent } from './prose'
 import { renderPlan, renderReply } from './render'
 import type { FileLink } from './render'
 import { StreamStore, flushShows, markerFor, tailFit, tailRows } from './stream'
+import { promptForRow } from './rows'
 import { typeset } from './typeset'
 import { CONVERTIBLE, hashOf, namedIn, pictureOf, pictureReadOrder, readPath, shotFromPng } from './shot'
 import type { Picture, Shot } from './shot'
@@ -503,6 +504,8 @@ export const register: Register = (on, options) => {
   // each group's one Read whose picture draws (0.8.0)
   const pictureReads = new Set<string>()
   const mem = pictureMemory()
+  // each user row's prompt record, by the row's id (hooks/rows.ts)
+  const rowPrompts = new Map<string, number>()
   // each turn's main-loop calls in order, and whether Claude wrote text
   // since the call before: the air rule below reads both
   const turnOrder = new Map<string, { id: string; tool: string; afterText: boolean }[]>()
@@ -781,7 +784,8 @@ export const register: Register = (on, options) => {
     }
     const text = e.props.text
     if (text.trim() === '') return next(e)
-    const known = [...((await read($, prompts)) ?? [])].reverse().find(p => p.text === text) ?? null
+    // the row's own prompt: two prompts with one text stay two rows (hooks/rows.ts)
+    const known = promptForRow(rowPrompts, e.requestId, text, (await read($, prompts)) ?? [])
     const turnId = known?.turnId ?? null
     let turn = null
     if (turnId) {

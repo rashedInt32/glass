@@ -1,0 +1,29 @@
+// Which prompt record a user row draws. A row finds its prompt by text, and
+// two prompts may share one (`yes`, `continue`): the newest match gave both
+// rows the later turn's time, header, dots, fold and Copy. Each row is bound
+// to one record the first time it draws, by the row's own id, and keeps it.
+import type { GlassPrompt } from '../types'
+
+// rows remembered; past this the oldest binding goes
+const ROWS_MAX = 512
+
+/**
+ * The prompt record for the row `rowId` showing `text`. `bound` maps a row to
+ * its record's `submittedAt` and is written on a row's first draw: the newest
+ * record with that text no other row holds. A bound row whose record left the
+ * history gets null, never another row's record. A row with no id takes the
+ * newest match, as every row did before.
+ */
+export function promptForRow(bound: Map<string, number>, rowId: string | undefined, text: string, prompts: ReadonlyArray<GlassPrompt>): GlassPrompt | null {
+  const matches = prompts.filter(p => p.text === text)
+  const newest = matches[matches.length - 1] ?? null
+  if (!rowId) return newest
+  const at = bound.get(rowId)
+  if (at !== undefined) return matches.find(p => p.submittedAt === at) ?? null
+  const held = new Set(bound.values())
+  const mine = [...matches].reverse().find(p => !held.has(p.submittedAt)) ?? newest
+  if (!mine) return null
+  bound.set(rowId, mine.submittedAt)
+  if (bound.size > ROWS_MAX) bound.delete(bound.keys().next().value!)
+  return mine
+}
