@@ -208,8 +208,9 @@ test('painted Bash output: the connector, then each line with its words in their
   const out = renderToolOutput(t, p, ['M hooks/render.ts', '14 passed, 0 failed', 'third', 'fourth'], { columns: 80, maxLines: 3 })
   const text = flat(out)
   expect(text.startsWith(G.pipe + 'M hooks/render.ts')).toBe(true)
-  expect(text).toContain(G.pipe + 'third')
-  expect(text).not.toContain('fourth')
+  // the fold keeps the last line and hides the middle one
+  expect(text).toContain(G.pipe + 'fourth')
+  expect(text).not.toContain('third')
   expect(text).toContain(G.pipe + G.ellipsis + ' +1 line')
   expect(text).toContain('M hooks/render.ts')
   expect(text).toContain('14 passed, 0 failed')
@@ -448,7 +449,10 @@ test('a Bash result that rewrote files: the body folded past the painted lines, 
   const out = renderBashResult(t, p, ['ok', 'two', 'three', 'four', 'five'], files, { maxLines: 3, moreFiles: 2, columns: 120 })
   const text = flat(out)
   expect(text.startsWith(G.pipe + 'ok')).toBe(true)
-  expect(text).toContain('three')
+  // the first two lines and the last; the middle folds
+  expect(text).toContain('two')
+  expect(text).toContain('five')
+  expect(text).not.toContain('three')
   expect(text).not.toContain('four')
   expect(text).toContain(G.ellipsis + ' +2 lines')
   expect(text).not.toContain('Updated')

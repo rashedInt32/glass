@@ -503,26 +503,30 @@ export type OutputOptions = {
 // The engine's Bash result body, redrawn so the output can be painted (the
 // engine strips escape codes from a rewritten result, so colors have to be
 // Text) and so the trunk runs through it: one trunked row per line, the
-// rest folded to `+N lines`. (The dentistry-symbol connector and the engine's own
+// middle folded to `+N lines`. (The dentistry-symbol connector and the engine's own
 // collapsed body for long output were the first design; both broke the
 // tree's line, owner's request 2026-10-03.)
 export function renderToolOutput(t: Table, p: Palette, lines: string[], o: OutputOptions = { columns: 80, maxLines: lines.length }): RenderElement {
-  const shown = lines.slice(0, o.maxLines)
+  // past the limit the body folds around its last line: the first lines,
+  // the count, then the line a run ends on, which for a test or a build is
+  // the verdict (the first three lines alone hid it). Same rows, same count.
+  const folds = lines.length > o.maxLines
+  const head = folds ? lines.slice(0, Math.max(1, o.maxLines - 1)) : lines
+  const tail = folds && o.maxLines >= 2 ? lines.slice(-1) : []
   // one row per output line, clipped: a long line no longer doubles the
   // body's height, and ctrl+o has the whole output (2026-10-04)
   // each line made a string the API takes: no control characters (a `\b`
   // or a bell refused the whole tree) and cut well past any terminal's
   // width, since the row clips anyway (a minified JSON line ran 16000)
-  const rows = shown.map(line =>
+  const row = (line: string) =>
     trunked(t, p, 1, [
       t.Text({
         wrap: 'truncate-end',
         children: paintLine(safeText(overstruck(line), OUTPUT_LINE_MAX)).map(s => (s.color ? t.Text({ color: p[s.color], children: [s.text] }) : t.Text({ color: p.meta, children: [s.text] }))),
       }),
-    ]),
-  )
-  const rest = lines.length - shown.length
-  if (rest > 0) rows.push(trunked(t, p, 1, [t.Text({ color: p.faint, children: [G.ellipsis + ` +${plural(rest, 'line')}`] })]))
+    ])
+  const rest = lines.length - head.length - tail.length
+  const rows = [...head.map(row), ...(rest > 0 ? [trunked(t, p, 1, [t.Text({ color: p.faint, children: [G.ellipsis + ` +${plural(rest, 'line')}`] })])] : []), ...tail.map(row)]
   return t.Box({ flexDirection: 'column', children: rows })
 }
 
