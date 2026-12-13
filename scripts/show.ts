@@ -33,7 +33,7 @@ import { ESC, makePainter } from './paint'
 import type { Node } from './paint'
 type Mods = {
   chrome: Record<string, (...a: never[]) => unknown>
-  render: { renderReply: (...a: never[]) => Node }
+  render: { renderReply: (...a: never[]) => Node; renderPlan?: (...a: never[]) => Node }
   markdown: { parseMarkdown: (s: string) => unknown }
   palette: { PALETTES: Record<string, Record<string, string>> }
   glyphs: { G: Record<string, string> }
@@ -92,6 +92,27 @@ const { rows, rgb, RESET } = painter
 
 const el = (type: string) => (props: Record<string, unknown>) => ({ type, props })
 const t = { Box: el('Box'), Text: el('Text'), Button: el('Button'), Link: el('Link'), Code: el('Code'), Markdown: el('Markdown'), Raster: el('Raster') }
+
+const PLAN = [
+  '# Plan: Alpha in hex colours',
+  '',
+  '## Context',
+  '',
+  'The loader reads `#rrggbb` only, so popups cannot carry their own alpha.',
+  '',
+  '## Steps',
+  '',
+  '1. Read `#rrggbbaa` in the loader',
+  '2. Use alpha for popups and overlays',
+  '3. Mirror the palette on the site',
+  '4. Check every theme still loads',
+  '',
+  '## Verification',
+  '',
+  '```sh',
+  'bun test tests/theme.test.ts',
+  '```',
+].join('\n')
 
 const REPLY = [
   '## What changed',
@@ -243,6 +264,8 @@ function fixtures(m: Mods, paletteName = PALETTE): Record<string, () => Node | n
           c.renderGroupRow!(t, p, [{ tool: 'Read', input: { file_path: 'a.ts' }, isRunning: false, isErrored: false, isInterrupted: false }, { tool: 'Grep', input: { pattern: 'x' }, isRunning: false, isErrored: false, isInterrupted: false }], { isActive: false, key: 'g1' }),
         ],
       }),
+    // the approved plan's card (0.25.0); before it the engine drew the plan plain
+    plan: () => (m.render.renderPlan ? m.render.renderPlan(...([t, m.markdown.parseMarkdown(PLAN), p, { columns, file: 'plans/alpha-in-hex-colours.md' }] as never[])) : null),
     'diff-card': () =>
       c.renderDiff!(t, p, [{ oldStart: 268, newStart: 274, lines: ['  const right = x', '-  return t.Box({', '+  return spaced(t, p, t.Box({', '   key: 1'] }], { path: 'hooks/chrome.ts', columns }),
     'hint-modes': () =>

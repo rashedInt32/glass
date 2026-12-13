@@ -78,6 +78,10 @@ The same turn under each palette: pick one with `/config` under Glass.
   card with the file in its top border, `╭─ SPEC.md +1 -1 ───╮`: one
   number column, `+` and `-` rows on a quiet tint, one context line each
   side, the code painted the same way, the frame on the tree trunk.
+- **Plan cards.** A plan you approve in plan mode as a rounded card,
+  `╭─ Plan · Alpha in hex colours · 4 steps ───╮`: its title and step count
+  in the top border, the plan's file at the right, the plan drawn as a
+  reply is.
 - **Pictures inline.** A screenshot an MCP tool returns (chrome-devtools
   `take_screenshot`, a Figma screenshot) draws on the trunk under its row,
   so you see what Claude saw; so does an image file Claude reads, one per

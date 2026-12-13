@@ -679,6 +679,25 @@ and reply blocks interleaved as the model made them, then the
   card goes green and red with the engine's panels: that is the trade of
   following the theme, accepted 2026-10-11.
 
+### **(0.25.0)** The plan card (`ToolResult`, `ExitPlanMode`)
+
+- An approved plan draws as a card on the trunk column, in place of the
+  engine's plain body (owner's request, 2026-12-13, after Empryo's plan
+  box): `╭─ Plan · <title> · N steps ──── plans/<file>.md ─╮`.
+- The frame and the word `Plan` take the theme's `planMode`, the color of
+  the mode word under the prompt. The title is bold in `heading`, the
+  count `meta`, the file `path`.
+- The plan's opening heading is the title and leaves the body; a leading
+  `Plan:` is dropped. With no heading the edge reads `Plan` alone. A step
+  is a numbered or task item at the top of a list.
+- Inside, the plan's blocks draw as a reply's do, at the card's width less
+  four, with the reply's rhythm rule. The card is at most 100 cells wide.
+- The frame is glass's, row by row. The side edges are one glyph per body
+  row, the count from the quote bar's estimate (`blockRows`).
+- A short edge drops the file first, then cuts the title's end.
+- Not drawn: the approval dialog (the engine's alone), a refused plan (the
+  error row), a teammate's plan waiting on its leader, an empty plan.
+
 ### Group rows (`ToolGroup`)
 
 - The engine's folded run of reads and searches draws one tree row, all

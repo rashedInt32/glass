@@ -12,7 +12,7 @@ import type { Palette, PaletteName } from './palette'
 import { groundHex, grounded, themeFileName, themeFor, themeJson, themeSetting } from './theme'
 import { choicesFor, clear, gather, parseArgs, planFrom, reportText, rootsFor } from './storage'
 import { writeIntent } from './prose'
-import { renderReply } from './render'
+import { renderPlan, renderReply } from './render'
 import type { FileLink } from './render'
 import { StreamStore, flushShows, markerFor, tailFit, tailRows } from './stream'
 import { CONVERTIBLE, hashOf, namedIn, pictureOf, pictureReadOrder, readPath, shotFromPng } from './shot'
@@ -936,6 +936,22 @@ export const register: Register = (on, options) => {
     // an Edit's or a Write's diff, drawn as glass draws it (owner's request, 2026-10-03)
     if ((e.props.tool === 'Edit' || e.props.tool === 'Write') && !e.props.isErrored) {
       return editCard($.ui.resolve(e), palette, e.props.output, (e.props as { input?: unknown }).input, e.viewport?.columns ?? 80) ?? next(e)
+    }
+    // an approved plan: glass's card in place of the engine's plain body
+    // (0.25.0). A refused plan is an error row above; one with no text, a
+    // teammate's waiting on its leader, keeps the engine's
+    if (e.props.tool === 'ExitPlanMode' && !e.props.isErrored) {
+      const out = e.props.output as { plan?: unknown; filePath?: unknown; awaitingLeaderApproval?: unknown } | undefined
+      if (typeof out?.plan !== 'string' || out.plan.trim() === '' || out.awaitingLeaderApproval === true) return next(e)
+      const blocks = parse(out.plan)
+      if (blocks.length === 0) return next(e)
+      const file = typeof out.filePath === 'string' ? out.filePath.split('/').slice(-2).join('/') : ''
+      const missed = new Set<string>()
+      const links = linkable(e)
+      const draw = () => renderPlan($.ui.resolve(e), blocks, palette, { columns: e.viewport?.columns ?? 80, ...(file ? { file } : {}), ...(links ? { fileLink: linkFrom(missed) } : {}) })
+      let card = draw()
+      if (missed.size > 0 && (await statFiles($, missed))) card = draw()
+      return card
     }
     // a backgrounded agent: one trunked line in place of the engine's body
     if (e.props.tool === 'Agent' || e.props.tool === 'Task') {

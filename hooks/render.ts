@@ -12,6 +12,7 @@ import { bareWord, isUrl, pathLike } from './paths'
 import { isPrivateNote, needsAttention } from './prose'
 import { proseSpans, shellSpans } from './shell'
 import type { SpanKind } from './shell'
+import { THEME } from './theme'
 import { cellWidth, clipMiddle } from './width'
 
 type Table = Elements['terminal']
@@ -166,6 +167,107 @@ export function renderReply(t: Table, blocks: Block[], p: Palette, o: RenderOpti
   // a compaction summary ends on its own faint mark, as the engine's does
   if (o.summary) rows.push(t.Box({ flexDirection: 'column', marginLeft: 2, children: [t.Text({ color: p.faint, children: [G.middot + ' summary'] })] }))
   return t.Box({ flexDirection: 'column', children: rows })
+}
+
+export type PlanOptions = {
+  columns: number
+  /** the plan's file as the top edge names it; none, no name */
+  file?: string
+  /** paths in the plan become links, as in a reply */
+  fileLink?: FileLink
+}
+
+// the card sits on the tree's trunk column, as the diff card does
+const PLAN_INSET = 2
+// a plan is prose: its card stops at a readable line on a wide terminal
+const PLAN_MAX = 100
+const PLAN_MIN = 40
+
+// a blank row sits above a block, except right under a heading (the reply's rhythm rule)
+function gapAbove(prev: Block | undefined, b: Block): number {
+  if (!prev) return 0
+  return prev.kind === 'heading' && b.kind !== 'code' && b.kind !== 'table' && b.kind !== 'callout' ? 0 : 1
+}
+
+// cut to `n` cells with an ellipsis; no room, nothing
+function clipEnd(s: string, n: number): string {
+  if (cellWidth(s) <= n) return s
+  if (n <= 1) return ''
+  let out = ''
+  for (const ch of s) {
+    if (cellWidth(out + ch) > n - 1) break
+    out += ch
+  }
+  return out + G.ellipsis
+}
+
+// The plan Claude wrote in plan mode, once approved, as a card (0.25.0,
+// owner's request after Empryo's plan box): a rounded frame in the theme's
+// `planMode` color, `Plan . <its title> . N steps` in the top edge and the
+// plan's file at the right, the plan's own blocks inside drawn as a reply's
+// are. The plan's opening heading is the title and leaves the body. The
+// frame is glass's, row by row: the side edges are one glyph per row, the
+// row count from the same estimate the quote bar stands on.
+export function renderPlan(t: Table, blocks: Block[], p: Palette, o: PlanOptions): RenderElement {
+  const width = Math.min(PLAN_MAX, Math.max(PLAN_MIN, o.columns - 2 * PLAN_INSET))
+  // inside the frame: a border and a padding cell each side
+  const inner = width - 4
+  const c: Ctx = { t, p, m: inner, ...(o.fileLink ? { link: o.fileLink } : {}) }
+  const head = blocks.length > 1 && blocks[0]!.kind === 'heading' ? blocks[0]! : null
+  const body = head ? blocks.slice(1) : blocks
+  const name = head && head.kind === 'heading' ? inlineText(head.inlines).replace(/^(?:implementation\s+)?plan\s*[:-]\s*/i, '').trim() : ''
+  // a step is a numbered or a task item at the top of a list
+  const steps = body.reduce((n, b) => n + (b.kind === 'list' ? b.items.filter(it => it.depth === 0 && (it.task !== undefined || /^\d/.test(it.marker))).length : 0), 0)
+  const height = Math.max(1, body.reduce((n, b, i) => n + gapAbove(body[i - 1], b) + blockRows(b, inner), 0))
+
+  // the top edge: arc, rule, the title, rules to the file, rule, arc
+  const sep = ` ${G.middot} `
+  const count = steps > 0 ? `${sep}${steps} ${steps === 1 ? 'step' : 'steps'}` : ''
+  const fixed = cellWidth(`${G.arcTL}${G.rule} Plan${count} `) + cellWidth(`${G.rule}${G.arcTR}`)
+  // the file goes first when the edge is short, then the title's end
+  let file = o.file ?? ''
+  if (file && width - fixed - cellWidth(file) - 2 < 12) file = ''
+  const fileW = file ? cellWidth(file) + 2 : 0
+  const title = name ? clipEnd(name, width - fixed - fileW - cellWidth(sep) - 2) : ''
+  const titleW = title ? cellWidth(sep + title) : 0
+  const fill = Math.max(1, width - fixed - fileW - titleW)
+  const edge = (s: string) => t.Text({ color: THEME.planMode, children: [s] })
+  const top = t.Text({
+    children: [
+      edge(G.arcTL + G.rule + ' '),
+      t.Text({ color: THEME.planMode, weight: 'semibold', children: ['Plan'] }),
+      ...(title ? [t.Text({ color: p.meta, children: [sep] }), t.Text({ weight: 'semibold', ...(p.heading ? { color: p.heading } : {}), children: [title] })] : []),
+      ...(count ? [t.Text({ color: p.meta, children: [count] })] : []),
+      ' ',
+      edge(G.rule.repeat(fill)),
+      ...(file ? [' ', t.Text({ color: p.path, children: [file] }), ' '] : []),
+      edge(G.rule + G.arcTR),
+    ],
+  })
+  const side = (s: string) => t.Box({ width: 2, flexShrink: 0, children: [edge(Array(height).fill(s).join('\n'))] })
+  return t.Box({
+    marginLeft: PLAN_INSET,
+    marginRight: PLAN_INSET,
+    width,
+    flexDirection: 'column',
+    children: [
+      top,
+      t.Box({
+        flexDirection: 'row',
+        children: [
+          side(G.pipe + ' '),
+          t.Box({
+            flexDirection: 'column',
+            width: inner,
+            flexShrink: 0,
+            children: body.map((b, i) => t.Box({ flexDirection: 'column', marginTop: gapAbove(body[i - 1], b), children: [renderBlock(c, b)] })),
+          }),
+          side(' ' + G.pipe),
+        ],
+      }),
+      edge(G.arcBL + G.rule.repeat(width - 2) + G.arcBR),
+    ],
+  })
 }
 
 function renderBlock(c: Ctx, b: Block): RenderElement {
