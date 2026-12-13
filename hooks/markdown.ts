@@ -244,6 +244,28 @@ function calloutRow(line: string): CalloutRow {
   return m ? { label: m[1]!, inlines: parseInline(m[2]!) } : { label: '', inlines: parseInline(line) }
 }
 
+// A list item as a callout row, from its own inlines: the label is a bold
+// `**Fix:**` or the item's opening `Fix:`, and what follows keeps its code
+// spans and links. (The item was flattened to text and parsed again, so a
+// code span lost its color and `a*b*c` inside one drew an italic `b`.)
+const ROW_LABEL_RE = /^(Verified|Issue|Fix)\s*:?$/
+const ROW_LEAD_RE = /^(Verified|Issue|Fix)\s*:?\s+/
+function calloutRowOf(inlines: Inline[]): CalloutRow {
+  const head = inlines[0]
+  const rest = inlines.slice(1)
+  const kept = (nodes: Inline[]) => nodes.filter(n => n.kind !== 'text' || n.text !== '')
+  if (head?.kind === 'bold') {
+    const m = ROW_LABEL_RE.exec(inlineText(head.children).trim())
+    const next = rest[0]
+    if (m) return { label: m[1]!, inlines: kept(next?.kind === 'text' ? [{ kind: 'text', text: next.text.replace(/^\s*:?\s*/, '') }, ...rest.slice(1)] : rest) }
+  }
+  if (head?.kind === 'text') {
+    const m = ROW_LEAD_RE.exec(head.text)
+    if (m) return { label: m[1]!, inlines: kept([{ kind: 'text', text: head.text.slice(m[0].length) }, ...rest]) }
+  }
+  return { label: '', inlines }
+}
+
 // Monotonic: once the head line reads **Bottom line**, the block is a card
 // for the rest of the stream, whatever the rows look like so far
 function paragraphBlock(lines: string[]): Block {
@@ -273,7 +295,7 @@ function mergeCallouts(blocks: Block[]): Block[] {
     const b = blocks[i]!
     const next = blocks[i + 1]
     if (b.kind === 'callout' && b.tone !== 'tip' && b.rows.length === 0 && next?.kind === 'list') {
-      out.push({ kind: 'callout', title: b.title, rows: next.items.map(it => calloutRow(inlineText(it.inlines))) })
+      out.push({ kind: 'callout', title: b.title, rows: next.items.map(it => calloutRowOf(it.inlines)) })
       i++
       continue
     }
