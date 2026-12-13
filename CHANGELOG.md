@@ -1,0 +1,94 @@
+# Changelog
+
+What changed in each glass release, newest first. Releases before 0.26.0
+are in the git log: each one is a commit titled `<version>: <summary>`.
+`SPEC.md` holds the full contract.
+
+## 0.26.2 (2026-12-13)
+
+### Added
+
+- A plan written in a reply draws as the plan card, with no plan mode and
+  no approval. The reply needs a heading of level 1 or 2 that reads `Plan`,
+  `Plan: <title>` or `Implementation plan: <title>`. The card holds that
+  section and ends at the next heading of the same level or above. Text
+  before and after it draws as a reply does.
+
+### Changed
+
+- The step count in the plan card's top edge is the numbered items. A plan
+  with none counts its task items. Both together read eight steps and five
+  checks as `13 steps`.
+- The progress rail sits right above a list's first task item. A numbered
+  list followed by a checklist had the rail above the numbered steps.
+
+## 0.26.1 (2026-12-13)
+
+### Changed
+
+- The dots line draws a finished call as one of three dot sizes, `∙ • ●`:
+  under a second, under five, longer. A call of 30 seconds or more takes the
+  warning color. The block bars of 0.26.0 read badly live: the low ones
+  looked like underscores and neighbours merged into one line.
+
+### Fixed
+
+- A group that glass opened for a failed call printed every Bash body
+  whole, 37 lines for one `ls`. Its rows now fold as any row does, and the
+  failed call keeps its whole error. Known limit: in the fullscreen ctrl+o
+  transcript those rows stay folded until `/expand`.
+
+## 0.26.0 (2026-12-13)
+
+The audit release: 28 commits, one a point, `171b3cc..b6c7207`.
+
+### Added
+
+- GitHub alerts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`,
+  `[!CAUTION]`) draw as a card titled by their kind, each in its color.
+- A task list with three tasks or more and at least one done opens with a
+  progress rail, `━━━━━━━━╌╌╌╌╌╌╌╌  2 of 4`.
+- Typeset prose: curly quotes, a real apostrophe, an ellipsis and arrows.
+  Code, commands, paths and links stay as typed, and Copy takes the reply
+  as Claude wrote it. Off with the `typography` option.
+- A finished turn's summary ends with its time, tokens and cost.
+- The user rule says how long you were away, from 30 minutes: `· 3h later`.
+- A call that ran 30 seconds or longer shows its time in the warning color.
+- Numbers in a table column line up on the decimal point.
+
+### Changed
+
+- Prose stops at 100 cells on a wide terminal. Code cards, tables and diff
+  cards keep the full width.
+- A table cell too wide for its column wraps inside it. Before, the cell
+  was cut in the middle.
+- A folded Bash body shows two lines, a count, then its last line, so a
+  test run's verdict stays in view.
+- A heading right under a heading keeps a blank row.
+- The band shrinks to 30 cells and the plan card to 24 on a narrow
+  terminal. Both held 40 and ran past the right edge under 44 columns.
+
+### Fixed
+
+- A lone `**`, `__` or `~~` stays as typed.
+- A Bottom line written as a list keeps its code spans and links.
+- A quote ends at the heading, list or fence right under it.
+- A heading that ends in `#` keeps it (`## C#`).
+- A paragraph indented under a list item stays in the list.
+- Link labels are parsed, URLs keep their parentheses, file links open.
+- A zero count before an error word (`0 failed`) takes no error color.
+- Two prompts with the same text keep one row each.
+- A reply keeps the gutter marks it was first drawn with.
+- A tool call no longer redraws every finished user row.
+- `/storage clean` keeps a worktree that holds ignored files. Only
+  `node_modules` and build output are let go, and the check runs again
+  right before each removal.
+- A long main-screen session keeps every streamed reply. The store held
+  the newest 64 messages and older replies redrew blank.
+- A hot reload mid-turn keeps the turn's later calls in the tree.
+- Wide text at an odd width gets the row its quote bar or card edge missed.
+
+### Tests
+
+- New tests cover the `/storage clean` delete paths and the theme file
+  write. `installTheme` moved to `hooks/install.ts` so a test can reach it.
