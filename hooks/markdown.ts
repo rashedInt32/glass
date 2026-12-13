@@ -325,13 +325,20 @@ export function parseInline(src: string): Inline[] {
     }
     if (src.startsWith('**', i) || src.startsWith('__', i) || src.startsWith('~~', i)) {
       const d = src.slice(i, i + 2)
-      const close = findClose(src, i + 2, d)
+      // a pair with a space after it opens nothing (`x ** 2`)
+      const close = i + 2 < n && !/\s/.test(src[i + 2]!) ? findClose(src, i + 2, d) : -1
       if (close >= 0) {
         flush()
         out.push({ kind: d === '~~' ? 'strike' : 'bold', children: parseInline(src.slice(i + 2, close)) })
         i = close + 2
         continue
       }
+      // a pair nothing closes stays as typed, both characters: left to the
+      // single-delimiter branch, its second star read as an empty italic and
+      // the pair vanished (`x ** 2` drew `x  2`, a glob lost its `**`)
+      buf += d
+      i += 2
+      continue
     }
     if ((c === '*' || c === '_') && i + 1 < n && !/\s/.test(src[i + 1]!) && (c === '*' || i === 0 || !/\w/.test(src[i - 1]!))) {
       const close = findClose(src, i + 1, c)
@@ -379,6 +386,13 @@ export function parseInline(src: string): Inline[] {
 function findClose(src: string, from: number, d: string): number {
   let j = src.indexOf(d, from)
   while (j >= 0) {
+    // an italic steps over the bold inside it (`*use **only** this*`): the
+    // first star of the pair is not its close
+    if (d.length === 1 && src[j + 1] === d) {
+      const end = findClose(src, j + 2, d + d)
+      j = src.indexOf(d, end >= 0 ? end + 2 : j + 2)
+      continue
+    }
     // `**bold *nested***`: the bold closes on the last two of the three stars
     if (d === '**' && src[j + 2] === '*') j += 1
     const after = src[j + d.length]
