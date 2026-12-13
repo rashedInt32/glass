@@ -15,6 +15,9 @@ export const G = {
   ring: cp(0x25e6),
   box: cp(0x2610),
   check: cp(0x2611),
+  /** a checklist's progress rail: BOX DRAWINGS HEAVY HORIZONTAL U+2501 done, LIGHT DOUBLE DASH HORIZONTAL U+254C left */
+  railDone: cp(0x2501),
+  railLeft: cp(0x254c),
   /** separator: MIDDLE DOT, U+00B7 */
   middot: cp(0x00b7),
   /** HORIZONTAL ELLIPSIS, U+2026 */

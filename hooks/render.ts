@@ -461,8 +461,33 @@ function listLayout(items: ListItem[]): ListLayout {
   return { indent, numWidth: Array.from(numWidth, n => n ?? 0) }
 }
 
+// A checklist's progress: tasks done of all its tasks, any depth. None for
+// a list with under three tasks or nothing checked yet: a rail that reads
+// `0 of 3` says only what the empty boxes say.
+const RAIL_CELLS = 20
+function taskProgress(items: ListItem[]): { done: number; total: number } | null {
+  const tasks = items.filter(it => it.task !== undefined)
+  const done = tasks.filter(it => it.task === 'done').length
+  return tasks.length >= 3 && done > 0 ? { done, total: tasks.length } : null
+}
+
+// `<heavy rule><dashes>  2 of 5`: the done part in `ok`, the rest `faint`.
+// One cell at least once a task is done, and never full until all are.
+function renderRail(c: Ctx, done: number, total: number): RenderElement {
+  const { t, p } = c
+  const cells = done === total ? RAIL_CELLS : Math.min(RAIL_CELLS - 1, Math.max(1, Math.round((done / total) * RAIL_CELLS)))
+  return t.Text({
+    children: [
+      t.Text({ color: p.ok, children: [G.railDone.repeat(cells)] }),
+      t.Text({ color: p.faint, children: [G.railLeft.repeat(RAIL_CELLS - cells)] }),
+      t.Text({ color: p.meta, children: [`  ${done} of ${total}`] }),
+    ],
+  })
+}
+
 function renderList(c: Ctx, items: ListItem[]): RenderElement {
   const { t, p, m } = c
+  const progress = taskProgress(items)
   const { indent, numWidth } = listLayout(items)
   const marker = (it: ListItem): RenderElement => {
     // a done task is the one list mark that gets a color, as in tidepool
@@ -490,7 +515,7 @@ function renderList(c: Ctx, items: ListItem[]): RenderElement {
     })
   return t.Box({
     flexDirection: 'column',
-    children: items.map((it, i) => {
+    children: [...(progress ? [renderRail(c, progress.done, progress.total)] : []), ...items.map((it, i) => {
       // zero rows between items, except one each side of a card under an
       // item: text touching a tint read as a glitch
       const air = i > 0 && (items[i - 1]!.blocks?.length ?? 0) > 0
@@ -503,7 +528,7 @@ function renderList(c: Ctx, items: ListItem[]): RenderElement {
         flexDirection: 'column',
         children: [row(it, i, air), ...it.blocks.map(b => t.Box({ marginLeft: under, marginTop: 1, children: [renderBlock(inner, b)] }))],
       })
-    }),
+    })],
   })
 }
 
@@ -556,7 +581,7 @@ function blockRows(b: Block, m: number): number {
       return fenceRows(fenceShape(b.lang, b.source, m))
     case 'list': {
       const { indent, numWidth } = listLayout(b.items)
-      return b.items.reduce((n, it, i) => {
+      return (taskProgress(b.items) ? 1 : 0) + b.items.reduce((n, it, i) => {
         const marker = itemMarker(it, numWidth[it.depth] ?? 0)
         const width = Math.max(10, m - indent[i]!) - marker
         const air = i > 0 && (b.items[i - 1]!.blocks?.length ?? 0) > 0 ? 1 : 0
