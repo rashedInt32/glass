@@ -56,6 +56,8 @@ export type GlassPrompt = {
   /** when the turn for it began; null until it does */
   startedAt: number | null
   turnId: string | null
+  /** ms from the last turn's end to this prompt, when a turn came before it */
+  awayMs?: number
 }
 
 /** one subagent still running, for the band above the prompt */

@@ -802,6 +802,7 @@ export const register: Register = (on, options) => {
       text,
       submittedAt: known?.submittedAt ?? null,
       startedAt: known?.startedAt ?? null,
+      awayMs: known?.awayMs ?? null,
       turn,
       columns: e.viewport?.columns ?? 80,
       // 0.5.0 (gated on the live press retest): the chevron folds this one
@@ -1017,7 +1018,12 @@ export const register: Register = (on, options) => {
     // cannot attest still counts, which only keeps a picture back
     if (!MACHINE_ORIGINS.has(e.origin?.kind ?? '')) notePrompt(mem, e.text)
     const now = await $.clock.now()
-    await update($, prompts, ps => [...(ps ?? []), { text: e.text, submittedAt: now, startedAt: null, turnId: null }].slice(-HISTORY))
+    // how long since the last turn ended, for the user row's rule: worked
+    // out here once, so the row never reads the turns to know it
+    const past = (await read($, turns)) ?? []
+    const last = past[past.length - 1]
+    const away = last && now >= last.finishedAt ? { awayMs: now - last.finishedAt } : {}
+    await update($, prompts, ps => [...(ps ?? []), { text: e.text, submittedAt: now, startedAt: null, turnId: null, ...away }].slice(-HISTORY))
     return next(e)
   })
 

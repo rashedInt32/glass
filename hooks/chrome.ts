@@ -126,6 +126,18 @@ const sep = ` ${G.middot} `
 
 // ---- user row ------------------------------------------------------------
 
+// How long the person was away before a prompt, for its rule: `45m later`,
+// `3h later`, `2d later`; nothing under half an hour, where the two clock
+// times already say it.
+const AWAY_MIN_MS = 30 * 60_000
+export function fmtAway(ms: number | null | undefined): string {
+  if (typeof ms !== 'number' || ms < AWAY_MIN_MS) return ''
+  const m = Math.floor(ms / 60_000)
+  if (m < 60) return `${m}m later`
+  const h = Math.floor(m / 60)
+  return h < 24 ? `${h}h later` : `${Math.floor(h / 24)}d later`
+}
+
 export type TurnView = {
   turnId: string
   calls: GlassCall[]
@@ -140,6 +152,8 @@ export type UserRow = {
   startedAt: number | null
   turn: TurnView | null
   columns: number
+  /** ms from the last turn's end to this prompt; the rule names a long gap */
+  awayMs?: number | null
   /** 0.5.0, gated on the live press retest: the turn's tree is folded */
   folded?: boolean
   /** a press folds or unfolds this turn's tree; none, no chevron */
@@ -224,6 +238,8 @@ function toolNodes(t: Table, p: Palette, tool: string, bold: boolean): RenderNod
 // done.
 export function renderUserRow(t: Table, p: Palette, r: UserRow): RenderElement {
   const m = measure(r.columns)
+  const away = fmtAway(r.awayMs)
+  const stamp = (r.submittedAt === null ? '' : sep + clockTime(r.submittedAt)) + (away ? sep + away : '')
   const rows: RenderElement[] = [
     // a turn separator: one blank row, a faint rule the measure wide, one
     // more blank row, so a new prompt stands apart from the reply above
@@ -240,8 +256,9 @@ export function renderUserRow(t: Table, p: Palette, r: UserRow): RenderElement {
             // name and glyph in one color: a neutral bold name was tried
             // and the owner wanted the color back (2026-10-11)
             t.Text({ color: p.accentUser, weight: 'semibold', children: [G.diamond + ' You'] }),
-            ...(r.submittedAt === null ? [] : [t.Text({ color: p.meta, children: [sep + clockTime(r.submittedAt)] })]),
-            t.Text({ color: p.faint, children: [' ' + G.rule.repeat(Math.max(1, m - cellWidth(G.diamond + ' You' + (r.submittedAt === null ? '' : sep + clockTime(r.submittedAt))) - 1))] }),
+            // the time, then the gap since the last turn when it is a long one
+            ...(stamp ? [t.Text({ color: p.meta, children: [stamp] })] : []),
+            t.Text({ color: p.faint, children: [' ' + G.rule.repeat(Math.max(1, m - cellWidth(G.diamond + ' You' + stamp) - 1))] }),
           ],
         }),
       ],
