@@ -15,6 +15,7 @@ import { writeIntent } from './prose'
 import { renderPlan, renderReply } from './render'
 import type { FileLink } from './render'
 import { StreamStore, flushShows, markerFor, tailFit, tailRows } from './stream'
+import { typeset } from './typeset'
 import { CONVERTIBLE, hashOf, namedIn, pictureOf, pictureReadOrder, readPath, shotFromPng } from './shot'
 import type { Picture, Shot } from './shot'
 
@@ -468,7 +469,7 @@ async function setCall($: EngineInterface, turnId: string, call: GlassCall) {
 }
 
 export const register: Register = (on, options) => {
-  const opts = (options ?? {}) as { palette?: unknown; notify?: unknown; screenshots?: unknown; ground?: unknown }
+  const opts = (options ?? {}) as { palette?: unknown; notify?: unknown; screenshots?: unknown; ground?: unknown; typography?: unknown }
   // the `ground` option (0.20.0): the terminal's own background, from which
   // the card and hover tints are derived; not a color, the palette's stand
   let ground = opts.ground
@@ -480,6 +481,9 @@ export const register: Register = (on, options) => {
   // notifications (0.5.0): on unless the option says otherwise; follows /config live
   let notifyOn = opts.notify !== false
   shotsOn = isOn(opts.screenshots)
+  // typeset prose (hooks/typeset.ts): on unless the option says otherwise;
+  // follows /config live
+  let typographyOn = opts.typography !== false && opts.typography !== 'false'
   // gutter marks are off for a turn whose prompt asked for writing: the
   // reply is then the thing itself and asks nothing of the reader
   let marks = true
@@ -554,7 +558,7 @@ export const register: Register = (on, options) => {
   const parse = (text: string): Block[] => {
     const hit = parsed.get(text)
     if (hit) return hit
-    const blocks = parseMarkdown(text)
+    const blocks = typographyOn ? typeset(parseMarkdown(text)) : parseMarkdown(text)
     parsed.set(text, blocks)
     if (parsed.size > PARSED_MAX) parsed.delete(parsed.keys().next().value!)
     return blocks
@@ -603,6 +607,15 @@ export const register: Register = (on, options) => {
   on('config.set', { key: 'glass.screenshots' }, async ($, e, next) => {
     const result = await next(e)
     shotsOn = isOn(e.value)
+    $.ui.invalidate('ui.render')
+    return result
+  })
+
+  // replies already parsed were parsed the other way: the cache goes
+  on('config.set', { key: 'glass.typography' }, async ($, e, next) => {
+    const result = await next(e)
+    typographyOn = e.value !== false && e.value !== 'false'
+    parsed.clear()
     $.ui.invalidate('ui.render')
     return result
   })
@@ -1277,7 +1290,7 @@ export const register: Register = (on, options) => {
     const below = await next(e)
     // the classic renderer's live reply (0.21.0) sits on top of it all
     const now = fullscreen === false ? ((await read($, streaming)) ?? null) : null
-    const tail = now && now.text.trim() !== '' ? liveBox($.ui.resolve(e), palette, now.text, e.props.bodyColumns, e.viewport?.rows ?? 24) : null
+    const tail = now && now.text.trim() !== '' ? liveBox($.ui.resolve(e), palette, now.text, e.props.bodyColumns, e.viewport?.rows ?? 24, typographyOn) : null
     shownId = tail && now ? now.id : null
     sawBoxDraw()
     const list = (await read($, agents)) ?? []
@@ -1320,9 +1333,10 @@ export const register: Register = (on, options) => {
  * in glass's style, as many as fit in tailRows less a row for the card and
  * heading air glass adds around blocks.
  */
-function liveBox(t: Elements['terminal'], palette: Palette, text: string, columns: number, viewportRows: number): RenderElement {
+function liveBox(t: Elements['terminal'], palette: Palette, text: string, columns: number, viewportRows: number, typography: boolean): RenderElement {
   const src = tailFit(text, tailRows(viewportRows) - 2, columns - 4)
-  return renderReply(t, parseMarkdown(src), palette, { first: false, columns, marks: false, summary: false })
+  const blocks = typography ? typeset(parseMarkdown(src)) : parseMarkdown(src)
+  return renderReply(t, blocks, palette, { first: false, columns, marks: false, summary: false })
 }
 
 /** Keeps the tool_use_ids of an unfolded group's calls. */

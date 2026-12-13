@@ -30,6 +30,12 @@
       "description": "Native notification when a background agent finishes after its turn, or a turn ends with failed calls",
       "default": true
     },
+    "typography": {
+      "type": "boolean",
+      "title": "Typeset prose",
+      "description": "Curly quotes, a real apostrophe, an ellipsis and arrows in prose. Code, commands, paths and links stay as typed, and Copy takes the reply as Claude wrote it. Off keeps every character as typed",
+      "default": true
+    },
     "screenshots": {
       "type": "boolean",
       "title": "Screenshots",
