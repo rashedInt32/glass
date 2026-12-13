@@ -162,8 +162,7 @@ export type UserRow = {
   onCopy?: Press | null
 }
 
-// the dots: one per call in call order, grouped by consecutive tool with a
-// space between groups; a dot in `ok` green once done, sized by its time
+// the dots: one per call in call order, a space between every two; a dot in `ok` green once done, sized by its time
 // (dotOf), a cross in `err` red when failed, hollow while running. Past
 // DOTS_MAX calls the first DOTS_SHOWN draw and `+N` in `faint` stands for
 // the rest, so the summary after them is never pushed off the row (45
@@ -185,7 +184,10 @@ function dots(t: Table, p: Palette, calls: GlassCall[]): RenderNode[] {
   let prev: string | null = null
   const shown = calls.length > DOTS_MAX ? calls.slice(0, DOTS_SHOWN) : calls
   for (const c of shown) {
-    if (prev !== null && c.tool !== prev) out.push(t.Text({ children: [' '] }))
+    // one cell between every mark: two large dots of one tool sat touching
+    // and read as one overlapped shape (live 2026-12-13). Before 0.26.3 the
+    // space stood between tools alone
+    if (prev !== null) out.push(t.Text({ children: [' '] }))
     prev = c.tool
     const mark = c.status === 'running' ? G.hollow : c.status === 'failed' ? G.cross : DOTS[dotOf(c.ms)]!
     // a call as slow as SLOW_MS takes warn here as its tree row's time does

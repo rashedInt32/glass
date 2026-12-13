@@ -106,7 +106,7 @@ The same turn under each palette: pick one with `/config` under Glass.
   the `typography` option under Glass in `/config`.
 - **Turn headers.** `◆ You · 1:11 PM ────` as one titled rule over your
   prompt, then `◉ Claude · 1:14 PM` once the turn starts, with a dots line
-  under it: one mark per tool call, grouped by tool, green, a red `✗` for a
+  under it: one mark per tool call, evenly spaced, green, a red `✗` for a
   failure, hollow while running, then `Bash ×3 · Read ×2`. A finished call
   is a dot as large as its time, `∙ • ●`, so the slow call stands out.
   Once done the line reads `5 actions · 2 edits · 1 failed · 2m 26s · 185k

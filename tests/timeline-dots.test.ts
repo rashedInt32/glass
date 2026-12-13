@@ -29,7 +29,7 @@ test('a finished call is a dot as large as its time; a failed one keeps its cros
     { id: 'c', tool: 'Edit', status: 'failed', ms: 100 },
     { id: 'd', tool: 'Edit', status: 'ok', ms: 1_500 },
   ])
-  expect(text(tree).startsWith(`${DOTS[0]} ${DOTS[2]} ${G.cross}${DOTS[1]}  4 actions`)).toBe(true)
+  expect(text(tree).startsWith(`${DOTS[0]} ${DOTS[2]} ${G.cross} ${DOTS[1]}  4 actions`)).toBe(true)
   const colorOf = (glyph: string) => all(tree, 'Text').find(n => text(n as unknown as RenderNode) === glyph)?.props.color
   expect(colorOf(DOTS[0]!)).toBe(p.ok)
   expect(colorOf(DOTS[2]!)).toBe(p.ok)
@@ -51,4 +51,15 @@ test('a call of thirty seconds or more is the large dot in warn, as its tree row
 test('a running call is still the hollow ring', async () => {
   const tree = renderTurnEnd(t, p, { turnId: 't1', calls: [{ id: 'a', tool: 'Bash', status: 'running', ms: null }], done: { ...done, tools: 1 } })
   expect(text(tree).startsWith(G.hollow)).toBe(true)
+})
+
+// live 2026-12-13: two large dots of one tool sat with no cell between and
+// read as one overlapped shape, a yellow one and a green one
+test('every mark has one space after it, calls of the same tool included', async () => {
+  const tree = line([
+    { id: 'a', tool: 'Read', status: 'ok', ms: 100 },
+    { id: 'b', tool: 'Bash', status: 'ok', ms: 40_000 },
+    { id: 'c', tool: 'Bash', status: 'ok', ms: 8_000 },
+  ])
+  expect(text(tree).startsWith(`${DOTS[0]} ${DOTS[2]} ${DOTS[2]}  3 actions`)).toBe(true)
 })

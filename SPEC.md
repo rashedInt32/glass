@@ -425,7 +425,9 @@ and reply blocks interleaved as the model made them, then the
   from `turn.start`'s clock, read from state so the row redraws when the
   turn begins. Drawn only once a turn has started for this prompt.
 - The dots line, under the header, indented 2: one mark per main-loop call
-  in call order, grouped by consecutive tool with a space between groups,
+  in call order, one space between every two (0.26.3: the space stood
+  between tools alone, and two large dots of one tool read as one
+  overlapped shape, live 2026-12-13),
   `ok` green, `✗` in `err` for a failed call, hollow `meta` while running;
   past 16 calls the first 12 marks and `+N` in `faint`. A finished call is
   a dot as large as its time (0.26.1), so the line reads as the turn's

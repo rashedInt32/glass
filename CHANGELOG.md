@@ -4,6 +4,14 @@ What changed in each glass release, newest first. Releases before 0.26.0
 are in the git log: each one is a commit titled `<version>: <summary>`.
 `SPEC.md` holds the full contract.
 
+## 0.26.3 (2026-12-13)
+
+### Fixed
+
+- The dots line puts one space between every mark. The space stood between
+  tools alone, so two large dots of the same tool sat touching and read as
+  one overlapped shape.
+
 ## 0.26.2 (2026-12-13)
 
 ### Added

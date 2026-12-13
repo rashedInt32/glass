@@ -71,7 +71,7 @@ test('a user row: its time, then the assistant header and the dots line once the
   const liveRow = flat(renderUserRow(t, p, { text: 'hello', submittedAt: 0, startedAt: 60_000, turn: { turnId: 'x', calls, done: null }, columns: 80 }))
   expect(liveRow).toContain(G.fisheye + ' Claude')
   // a finished call is a dot as large as its time (tests/timeline-dots.test.ts)
-  expect(liveRow).toContain(DOTS[0]! + G.cross + ' ' + G.hollow)
+  expect(liveRow).toContain(DOTS[0]! + ' ' + G.cross + ' ' + G.hollow)
   expect(liveRow).toContain('1 failed')
   expect(liveRow).toContain('Bash ' + G.times + '2')
   expect(liveRow).not.toContain(G.down)
@@ -104,7 +104,7 @@ test('the main screen turn end: always a blank row and one line; the done dots l
   const done = renderTurnEnd(t, p, { turnId: 'x', calls, done: turn })
   expect(shape(done)).toEqual({ marginTop: 1, rows: 1 })
   const text = flat(done)
-  expect(text).toContain(DOTS[0]! + G.cross)
+  expect(text).toContain(DOTS[0]! + ' ' + G.cross)
   expect(text).toContain('17 actions')
   expect(text).toContain('2 failed')
   // the main screen turns no mouse mode on: no chevron, no Copy
