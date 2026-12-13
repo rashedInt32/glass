@@ -713,6 +713,16 @@ and reply blocks interleaved as the model made them, then the
 - The frame is glass's, row by row. The side edges are one glyph per body
   row, the count from the quote bar's estimate (`blockRows`).
 - A short edge drops the file first, then cuts the title's end.
+- **(0.26.2)** A plan written in a reply takes the same card, with no plan
+  mode and no approval (owner's request, 2026-12-13): a heading of level 1
+  or 2 that reads `Plan`, `Plan: <title>` or `Implementation plan:
+  <title>`, with at least one block under it. The card holds that section,
+  to the next heading of its own level or above; what stands before and
+  after draws as a reply does. No file in the edge. A compaction summary
+  keeps its plain form. `planSection` and `renderReplyPlan` in render.ts.
+- **(0.26.2)** A step is a numbered item at the top of a list; a plan with
+  none counts its task items. (Both together read eight steps and five
+  checks as `13 steps`.)
 - Not drawn: the approval dialog (the engine's alone), a refused plan (the
   error row), a teammate's plan waiting on its leader, an empty plan.
 
@@ -737,7 +747,8 @@ not yet seen live.
   A body with anything but paragraphs stays a quote under a bold title.
 - A task list with three tasks or more and at least one done opens with a
   rail of 20 cells, the done part `━` in `ok`, the rest `╌` in `faint`,
-  then `2 of 5`. Never empty once a task is done, never full before all are.
+  then `2 of 5`. The rail sits right above the list's first task
+  item, so numbered steps in the same list stay above it (0.26.2). Never empty once a task is done, never full before all are.
 - Typeset prose (option `typography`, on by default): curly quotes, a real
   apostrophe, `…` for three dots, `→` and `←` for spaced `->` and `<-`, in text
   nodes alone. Code spans, fences, command spans, paths and links stay as
