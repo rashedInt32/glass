@@ -410,10 +410,14 @@ function rowHead(t: Table, ...cells: RenderElement[]): RenderElement {
   return t.Box({ flexDirection: 'row', flexShrink: 0, children: cells })
 }
 
+// a done call this slow shows its time in `warn`: in a column of faint
+// times, the one that cost the turn its minute reads at a glance
+const SLOW_MS = 30_000
+
 // `|- v Bash  git log --oneline . 3 lines                        0.8s`
 // Connector `faint`, mark in its status color, the name in `tool` (bold
 // while live), the subject truncating (ctrl+o has the whole call), the
-// time at the right. The row lights under the pointer.
+// time at the right, in `warn` once slow. The row lights under the pointer.
 export function renderTreeRow(t: Table, p: Palette, row: TreeRow, o: TreeOptions): RenderElement {
   const live = row.isRunning
   const failed = row.isErrored || row.isInterrupted
@@ -449,7 +453,7 @@ export function renderTreeRow(t: Table, p: Palette, row: TreeRow, o: TreeOptions
       ...(live && o.clock && 'Raster' in t
         ? [t.Box({ flexShrink: 0, marginLeft: 2, children: [t.Raster({ key: 'clock', columns: CLOCK_CELLS, rows: 1, cells: o.clock })] })]
         : right
-          ? [t.Box({ flexShrink: 0, marginLeft: 2, children: [t.Text({ color: live ? p.meta : p.faint, children: [right] })] })]
+          ? [t.Box({ flexShrink: 0, marginLeft: 2, children: [t.Text({ color: live ? p.meta : (o.durationMs ?? 0) >= SLOW_MS ? p.warn : p.faint, children: [right] })] })]
           : []),
     ],
   }), o.air ?? true)
