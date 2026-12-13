@@ -548,8 +548,12 @@ and reply blocks interleaved as the model made them, then the
   A group glass opened on its own, for a failed call or a screenshot,
   folds its bodies as any row does and only the failed call keeps its
   whole error: `ls tests` printed 37 lines there, live 2026-12-13, 0.26.1.
-  Known limit: the fullscreen ctrl+o transcript draws no `ToolGroup`, so
-  those rows stay folded there until `/expand`) (commands with evidence,
+  The fullscreen ctrl+o transcript draws no `ToolGroup`: a call there is
+  a `ToolUse` row with the props the opened group gave it, and a
+  `ToolResult` row an opened group's rows never have. That row drawing
+  expanded marks the call and invalidates, so its body draws whole there;
+  the group drawing again unmarks it and invalidates, so it folds on the
+  way back and the next ctrl+o marks it again, 0.26.4) (commands with evidence,
   paths and URLs, error, warning and success words, numbers and durations,
   check and cross marks, git status codes; unpainted text in `meta`), each
   line clipped to one row (`truncate-end`, in ctrl+o too: the trunk is one

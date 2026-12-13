@@ -4,6 +4,15 @@ What changed in each glass release, newest first. Releases before 0.26.0
 are in the git log: each one is a commit titled `<version>: <summary>`.
 `SPEC.md` holds the full contract.
 
+## 0.26.4 (2026-12-13)
+
+### Fixed
+
+- ctrl+o in fullscreen shows every line of a Bash body again, for a call
+  in a group that glass opened for a failed call. Since 0.26.1 such a body
+  stayed folded there, so nothing short of `/expand` showed its middle.
+  It still folds in the normal view, and folds again on the way back.
+
 ## 0.26.3 (2026-12-13)
 
 ### Fixed

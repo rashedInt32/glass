@@ -469,9 +469,14 @@ export const register: Register = (on, options) => {
   // printed every line (`ls tests`, 37 lines, live 2026-12-13). These rows
   // fold as any row does; the failed call keeps its whole error. A group the
   // view expands (ctrl+o, --verbose) or /expand opens takes its calls back
-  // out. Known limit: the fullscreen ctrl+o transcript draws no ToolGroup,
-  // so these rows stay folded there until /expand.
+  // out.
   const autoOpened = new Set<string>()
+  // those of them the fullscreen ctrl+o view is showing. That view draws no
+  // ToolGroup: a call there is a ToolUse row, with the same props the opened
+  // group gave it, and a ToolResult row under it. An opened group's rows have
+  // no ToolResult row, so that row drawing is what tells the view apart; the
+  // group drawing again is the way back (both seen live, 2026-12-13)
+  const inTranscript = new Set<string>()
   // each group's one Read whose picture draws (0.8.0)
   const pictureReads = new Set<string>()
   const mem = pictureMemory()
@@ -840,7 +845,7 @@ export const register: Register = (on, options) => {
       if (body) return t.Box({ flexDirection: 'column', children: [row, body] })
     }
     if (e.props.tool !== 'Bash' || e.props.isRunning || e.props.output === undefined) return row
-    const whole = e.props.isExpanded === true && (e.props.isErrored || !autoOpened.has(id))
+    const whole = e.props.isExpanded === true && (e.props.isErrored || !autoOpened.has(id) || inTranscript.has(id))
     const body = bashBody(t, palette, e.props.output, e.props.isErrored, e.viewport?.columns ?? 80, whole)
     return body ? t.Box({ flexDirection: 'column', children: [row, body] }) : row
   })
@@ -852,6 +857,12 @@ export const register: Register = (on, options) => {
     // the group's one Read picture (0.8.0): drawn under the folded row, or
     // under its own row once the group is open
     for (const c of e.props.calls) if (c.tool === 'Read') noteRead(mem, c.tool_use_id, c.input)
+    // a group drawing is never the fullscreen ctrl+o view: its rows fold
+    // again. The engine keeps a drawn row until something invalidates it, so
+    // without this the result rows would not draw, and so not tell, next time
+    let back = false
+    for (const c of e.props.calls) if (typeof c.tool_use_id === 'string' && inTranscript.delete(c.tool_use_id)) back = true
+    if (back) $.ui.invalidate('ui.render')
     // a group with no Read picture never waits on the conversation
     const readPictures = shotsOn && !inTmux && e.props.calls.some((c: { tool: string; output?: unknown }) => c.tool === 'Read' && pictureOf(c.output) !== null)
     // the newest Read picture that draws: a JPEG with no sips gives way to
@@ -930,6 +941,13 @@ export const register: Register = (on, options) => {
     // reason's first line, the launch and skill lines) give the engine's body
     // back, as the isExpanded contract asks (2.1.318)
     const whole = e.props.isExpanded === true
+    // the ctrl+o view of a call whose group glass opened: its ToolUse row drew
+    // folded before this row said which view it is, so it draws once more.
+    // Fullscreen only: the main screen's ctrl+o expands the group itself
+    if (whole && e.props.tool === 'Bash' && !e.props.isErrored && e.viewport?.isFullscreen === true && autoOpened.has(e.props.tool_use_id) && !inTranscript.has(e.props.tool_use_id)) {
+      inTranscript.add(e.props.tool_use_id)
+      $.ui.invalidate('ui.render')
+    }
     // a failed call's reason on the trunk; a failed Bash's body is the ToolUse row's
     if (e.props.isErrored && e.props.tool !== 'Bash' && typeof e.props.output === 'string') {
       if (whole) return next(e)
