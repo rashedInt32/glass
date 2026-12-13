@@ -354,17 +354,19 @@ docs/shots/        (0.10.0) one demo turn per palette, 100 columns on the owner'
   placeholders `-`, `–`, `—`, `n/a`, `?`, `…` ignored, since one dash
   flipped a whole column left) right-align with
   their header unless the separator names a side; a bare `---` names none.
-  `&nbsp;` is a space. A table wider than its measure squeezes its widest
-  column a cell at a time, down to 4, a squeezed cell cut in the middle;
-  only a table too wide even then falls back to the engine's `Markdown`
-  with the raw lines. The separator must match the header's cell count; a
+  `&nbsp;` is a space. A table wider than its measure narrows its widest
+  column a cell at a time, down to 4, and a cell too wide for its column
+  wraps inside it (0.26.0; before, the cell was cut in the middle and lost
+  its text); only a table too wide even then falls back to the engine's
+  `Markdown` with the raw lines. A numeric column whose cells carry a
+  decimal point lines up on the point (0.26.0). The separator must match the header's cell count; a
   bare `---` under a line with `|` is a rule. A table start interrupts a
   paragraph. Streaming reflows widths per committed row; jitter accepted.
 - Quote: the prose in the prose color (a `meta` step, as Claude Desktop and
   GitHub mute a quote, was tried and turned down 2026-10-11: the owner
   found it flat), a `quoteBar` `▎` on every row of the quote (the row count from the
   same wrapping the engine applies, fence headers counted only when drawn,
-  wrapped code lines counted, a squeezed table counted as glass draws it,
+  wrapped code lines counted, a wrapped table counted as glass draws it,
   an over-wide table estimated as raw html is), one space, the inner
   blocks at `M - 2` with a blank row between them, no tint. (A dim `▌`
   drawn once per inner block was too thick and vanished on wrapped rows,
@@ -410,7 +412,9 @@ and reply blocks interleaved as the model made them, then the
 ### User row (`UserMessage`, origin `composer`)
 
 - The turn boundary is one titled rule: `◆ You · 3:20 PM ───` in `faint`
-  to the measure, a blank row above, none below. `◆` and `You` in
+  to the measure, a blank row above, none below. A prompt sent half an
+  hour or more after the last turn ended says so in the rule: `· 45m
+  later`, `· 3h later`, `· 2d later` (0.26.0). `◆` and `You` in
   `accentUser` (a neutral bold name was tried and turned down, 2026-10-11:
   the owner likes the colored names), the time in `meta`: the `prompt.submit` clock for that
   text (map text -> time, newest wins; no match, no time). The prompt
@@ -420,13 +424,18 @@ and reply blocks interleaved as the model made them, then the
   (hours unpadded, as the `prompt.submit` clock draws them)
   from `turn.start`'s clock, read from state so the row redraws when the
   turn begins. Drawn only once a turn has started for this prompt.
-- The dots line, under the header, indented 2: one dot per main-loop call
+- The dots line, under the header, indented 2: one mark per main-loop call
   in call order, grouped by consecutive tool with a space between groups,
   `ok` green, `✗` in `err` for a failed call, hollow `meta` while running;
-  past 16 calls the first 12 dots and `+N` in `faint`. Then two spaces
+  past 16 calls the first 12 marks and `+N` in `faint`. A finished call is
+  a bar as tall as its time (0.26.0), so the line reads as the turn's
+  timeline: `▁` under 0.3s, then a step at 1s, 3s, 10s, 30s, a minute and
+  three minutes, `█` past that. Steps, not a ratio. Then two spaces
   and the summary: while live `Bash ×3 · Read ×2` and `· N failed` in
   `err`; once done `17 actions · 3 edits · 2 failed` in `meta`, every
-  count kept. Drawn only for turns glass saw start (`prompts[].turnId`).
+  count kept, then the turn's time, its fresh tokens (input less cache
+  reads, plus output) and its cost where the engine gives them:
+  `· 2m 26s · 185k tokens · $0.58` (0.26.0). Drawn only for turns glass saw start (`prompts[].turnId`).
   A call's dot and its tree row share a hover scope (`glass:<tool_use_id>`):
   the pointer on either lights both with `rowHover`; the dot keeps its own
   color (an inverted dot was a red block that matched nothing, 2026-10-04).
@@ -527,13 +536,15 @@ and reply blocks interleaved as the model made them, then the
 - Every Bash result is glass's, drawn under its `ToolUse` row from the
   row's own `output` (calls run in parallel drew no `ToolResult`); the
   `ToolResult` row then draws nothing. Stdout and stderr painted for the
-  first 3 lines, or every line where the view draws the row whole
+  first 2 lines, a `… +N lines` count and the last line (0.26.0: a test
+  or a build ends on its verdict, which the first three lines alone hid),
+  or every line where the view draws the row whole
   (`isExpanded`: ctrl+o, `--verbose`, an unfolded group, one glass opened
   for a failure too; 0.19.1) (commands with evidence,
   paths and URLs, error, warning and success words, numbers and durations,
   check and cross marks, git status codes; unpainted text in `meta`), each
   line clipped to one row (`truncate-end`, in ctrl+o too: the trunk is one
-  row per line), the rest `… +N lines` in `faint`. A line is cut to 1000 characters and loses
+  row per line), the fold `… +N lines` in `faint`. A line is cut to 1000 characters and loses
   its control characters first (a minified JSON line got the whole tree
   refused); a carriage return starts the line over, so a progress bar
   shows its last pass. A failed command the same way with its error words
@@ -697,6 +708,50 @@ and reply blocks interleaved as the model made them, then the
 - A short edge drops the file first, then cuts the title's end.
 - Not drawn: the approval dialog (the engine's alone), a refused plan (the
   error row), a teammate's plan waiting on its leader, an empty plan.
+
+### **(0.26.0)** The audit release
+
+One commit a point (`171b3cc..b6c7207`), from the owner's full audit
+(2026-12-13). Tested in `claude plugin test` and painted in the harness;
+not yet seen live.
+
+- Inline: a lone `**`, `__` or `~~` stays as typed, and a pair followed by
+  whitespace opens nothing. A link label is parsed (`[**bold** and
+  `code`](url)`), a URL keeps one balanced pair of parentheses, and a link
+  to a file draws in `path` and opens as a file path does.
+- Blocks: a quote ends at a heading, list or fence right under it. A
+  heading keeps a `#` its text ends in (`## C#`); only a closing run after
+  a space is dropped. A paragraph indented under a list item after a blank
+  line stays in the item. A Bottom line written as a list keeps its code
+  spans and links. A heading right under a heading keeps a blank row.
+- GitHub alerts: a quote opening with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`,
+  `[!WARNING]` or `[!CAUTION]` draws as a card titled by its kind, the
+  title and bar in `accent`, `ok`, `fix`, `warn` and `err` in that order.
+  A body with anything but paragraphs stays a quote under a bold title.
+- A task list with three tasks or more and at least one done opens with a
+  rail of 20 cells, the done part `━` in `ok`, the rest `╌` in `faint`,
+  then `2 of 5`. Never empty once a task is done, never full before all are.
+- Typeset prose (option `typography`, on by default): curly quotes, a real
+  apostrophe, `…` for three dots, `→` and `←` for spaced `->` and `<-`, in text
+  nodes alone. Code spans, fences, command spans, paths and links stay as
+  typed, and Copy takes the reply as Claude wrote it.
+- Prose stops at 100 cells: paragraphs, list rows, the Bottom line card and
+  the prompt. Code cards, tables and diff cards keep the full measure.
+- Tool rows: a zero count before an error word (`0 failed`, `no errors`)
+  takes no `err` color. A finished call that ran 30s or longer shows its
+  time in `warn`.
+- Narrow terminals: the band shrinks to 30 cells (its top edge drops the
+  elapsed time, its bottom the note, when they do not fit) and the plan
+  card to 24. Both held 40 and ran past the right edge under 44 columns.
+- Rows and state: two prompts with the same text keep one row each (the
+  row is bound by `requestId`); a reply keeps the gutter marks it was first
+  drawn with; a finished user row reads no live atom, so a tool call does
+  not redraw it (this rests on the engine dropping a subscription a later
+  render does not renew: unverified). The main-screen stream store is
+  bounded by text (8 million characters), not by 64 messages. A hot reload
+  mid-turn takes the live turn id back from the `liveTurn` atom.
+- Row estimates: a word wider than the line is placed glyph by glyph, so a
+  row of two-cell glyphs at an odd width counts the row its bar missed.
 
 ### Group rows (`ToolGroup`)
 
@@ -1129,7 +1184,11 @@ The desktop app's storage page, for the terminal. Code in `hooks/storage.ts`.
   multi-select `$.ui.ask`: sessions whose transcript is older than `days`
   (never the running session; a session is its `<id>.jsonl`, its `<id>/`
   folder and `file-history/<id>`), CLI versions no live process runs, and
-  Claude worktrees that are clean or missing. A version is in use when
+  Claude worktrees that are clean or missing. Clean means no change, no
+  untracked file and no ignored file beyond what an install or a build
+  makes again (`node_modules`, `dist`, `build`, `.next`, `target` and the
+  like): `git worktree remove` deletes ignored files without refusing
+  (0.26.0). The check runs again right before each removal. A version is in use when
   `~/.local/bin/claude` resolves to it (matched by name: realPath turns
   `/tmp` into `/private/tmp`), when `$.session.version()` names it, or
   when `~/.local/state/claude/locks/<version>#<pid>.lock` has a live pid

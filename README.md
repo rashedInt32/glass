@@ -94,13 +94,23 @@ The same turn under each palette: pick one with `/config` under Glass.
   `/config glass.screenshots=true`, or under Glass in `/config`.
 - **Headings, lists, quotes, tables.** Bold colored headings with no rules,
   `•` `◦` `☐` `☑` markers, a quote bar, borderless tables with aligned
-  columns and right-aligned numbers. A table a little too wide squeezes
-  its widest column instead of falling back to boxes.
+  columns, right-aligned numbers and decimals lined up on the point. A
+  cell too wide for its column wraps inside it. A task list with work done
+  opens with a progress rail, `━━━━━━━━╌╌╌╌╌╌╌╌  2 of 4`.
+- **Alerts.** GitHub's `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`
+  and `[!CAUTION]` draw as a card titled by their kind, each in its color.
+- **Typeset prose.** Curly quotes, a real apostrophe, `…` and `→` in prose;
+  code, commands, paths and links stay as typed, and Copy takes the reply
+  as Claude wrote it. Lines stop at 100 cells on a wide terminal. Off with
+  the `typography` option under Glass in `/config`.
 - **Turn headers.** `◆ You · 1:11 PM ────` as one titled rule over your
   prompt, then `◉ Claude · 1:14 PM` once the turn starts, with a dots line
-  under it: one dot per tool call, grouped by tool, green, a red `✗` for a
-  failure, hollow while running, then `Bash ×3 · Read ×2`. Once done the
-  line reads `5 actions · 2 edits · 1 failed`. `/fold` tucks finished
+  under it: one mark per tool call, grouped by tool, green, a red `✗` for a
+  failure, hollow while running, then `Bash ×3 · Read ×2`. A finished call
+  is a bar as tall as its time, `▁ ▂ ▆ ▃`, so the slow call stands out.
+  Once done the line reads `5 actions · 2 edits · 1 failed · 2m 26s · 185k
+  tokens · $0.58`. A prompt sent after a break says so: `◆ You · 9:02 AM ·
+  3h later ────`. `/fold` tucks finished
   trees away and `/unfold` opens them.
 - **A tool tree.** While a turn runs, every call is one row: `├─ ✓ Bash
   git status · 3 lines` with its wall time at the right, `○` while it
@@ -108,7 +118,9 @@ The same turn under each palette: pick one with `/config` under Glass.
   done; other arguments step down to a quiet color, and paths draw
   relative to the project. Rows light under the
   pointer. The engine's folded runs name what they read: `├─ ▸ Read ×2
-  SPEC.md · render.ts`. Bash output is painted, three lines then a count.
+  SPEC.md · render.ts`. Bash output is painted: two lines, a count, then the last line, so a
+  test run's verdict stays in view. A call of 30 seconds or more shows its
+  time in the warning color.
   A finished agent is one row.
 - **Background band.** While subagents run, a rounded frame above the
   prompt lists them with a face, model and effort, current tool, tokens
@@ -145,7 +157,9 @@ The same turn under each palette: pick one with `/config` under Glass.
   by project, CLI versions, plugins, file history and worktrees.
   `/storage clean` offers to clear sessions idle 30+ days, CLI versions
   no running session uses, and clean worktrees under `.claude/worktrees`
-  that sit on a branch and no live session holds. It deletes
+  that sit on a branch and no live session holds. A worktree holding a
+  file git ignores (local settings, a database) is never offered; only
+  `node_modules` and build output are let go. It deletes
   only what you tick. `/storage clean 14` counts sessions idle 14+ days.
   A cleared session is gone from `/resume`. A cleared worktree keeps its
   branch.
