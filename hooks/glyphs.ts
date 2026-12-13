@@ -58,3 +58,6 @@ export const G = {
   /** LEFTWARDS ARROW U+2190: the engine's `left for agents` key */
   arrowLeft: cp(0x2190),
 }
+
+/** the dots line's bars, a call's time from a blink to minutes: LOWER ONE EIGHTH BLOCK U+2581 up to FULL BLOCK U+2588 */
+export const BARS = [0x2581, 0x2582, 0x2583, 0x2584, 0x2585, 0x2586, 0x2587, 0x2588].map(cp)

@@ -7,7 +7,7 @@
 import type { Elements, RenderElement, RenderNode, UiPressArgument } from 'claude-code'
 
 import type { GlassAgent, GlassCall, GlassServerTool, GlassTurn } from '../types'
-import { G } from './glyphs'
+import { BARS, G } from './glyphs'
 import { codeColor, highlightLine, langOf } from './highlight'
 import type { State } from './highlight'
 import { paintLine } from './output'
@@ -149,12 +149,21 @@ export type UserRow = {
 }
 
 // the dots: one per call in call order, grouped by consecutive tool with a
-// space between groups; `ok` green, `err` red, hollow while running. Past
+// space between groups; a bar in `ok` green once done (barOf), a cross in
+// `err` red when failed, hollow while running. Past
 // DOTS_MAX calls the first DOTS_SHOWN draw and `+N` in `faint` stands for
 // the rest, so the summary after them is never pushed off the row (45
 // calls filled 80 columns with dots, 2026-10-06); the summary keeps every
 // count, failures included.
 const DOTS_MAX = 16
+// A finished call draws as a bar as tall as its time, so the line reads as
+// the turn's timeline: the one slow call stands over the quick reads. Steps,
+// not a ratio: under 0.3s, 1s, 3s, 10s, 30s, a minute, three minutes, more.
+const BAR_STEPS = [300, 1000, 3000, 10_000, 30_000, 60_000, 180_000]
+function barOf(ms: number | null): number {
+  const i = BAR_STEPS.findIndex(step => (ms ?? 0) < step)
+  return i < 0 ? BAR_STEPS.length : i
+}
 const DOTS_SHOWN = 12
 function dots(t: Table, p: Palette, calls: GlassCall[]): RenderNode[] {
   const out: RenderNode[] = []
@@ -163,7 +172,7 @@ function dots(t: Table, p: Palette, calls: GlassCall[]): RenderNode[] {
   for (const c of shown) {
     if (prev !== null && c.tool !== prev) out.push(t.Text({ children: [' '] }))
     prev = c.tool
-    const mark = c.status === 'running' ? G.hollow : c.status === 'failed' ? G.cross : G.disc
+    const mark = c.status === 'running' ? G.hollow : c.status === 'failed' ? G.cross : BARS[barOf(c.ms)]!
     const color = c.status === 'failed' ? p.err : c.status === 'ok' ? p.ok : p.meta
     // the dot and its tree row light together under the pointer
     out.push(t.Text({ color, hover: { scope: callScope(c.id), backgroundColor: p.rowHover }, children: [mark] }))
