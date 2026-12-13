@@ -151,7 +151,9 @@ export function renderReply(t: Table, blocks: Block[], p: Palette, o: RenderOpti
     // assistant header under the user row carries it. A card, a table or a
     // Bottom line keeps its blank under a heading: a tint or a second bold
     // row glued to the heading read as one crowded block.
-    const tight = prev === 'heading' && b.kind !== 'code' && b.kind !== 'table' && b.kind !== 'callout'
+    // A heading under a heading keeps its blank too: `# Title` over
+    // `## Section` read as one two-line heading.
+    const tight = prev === 'heading' && b.kind !== 'code' && b.kind !== 'table' && b.kind !== 'callout' && b.kind !== 'heading'
     const marginTop = i === 0 ? (o.first ? 1 : 0) : tight ? 0 : 1
     // a paragraph that asks something of the reader gets a gutter mark in
     // the two cells every other block leaves blank
@@ -191,7 +193,7 @@ const PLAN_MIN = 40
 // a blank row sits above a block, except right under a heading (the reply's rhythm rule)
 function gapAbove(prev: Block | undefined, b: Block): number {
   if (!prev) return 0
-  return prev.kind === 'heading' && b.kind !== 'code' && b.kind !== 'table' && b.kind !== 'callout' ? 0 : 1
+  return prev.kind === 'heading' && b.kind !== 'code' && b.kind !== 'table' && b.kind !== 'callout' && b.kind !== 'heading' ? 0 : 1
 }
 
 // cut to `n` cells with an ellipsis; no room, nothing
