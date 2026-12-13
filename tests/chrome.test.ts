@@ -761,8 +761,9 @@ test('the band fits its frame on a narrow terminal, open and closed', async () =
   const agents = Array.from({ length: 5 }, (_, i) => ({
     agentId: `a${i}`, description: `Research the widths ${i}`, kind: 'Explore', model: 'claude-opus-5-5', effort: 'high', stage: 'thinking' + G.ellipsis, file: 'hooks/render.ts', tokens: 15_000, startedAt: 0,
   }))
-  for (const columns of [100, 84, 80, 72, 60, 44, 30]) {
-    const w = Math.max(40, columns - 4)
+  for (const columns of [100, 84, 80, 72, 60, 44, 36, 34, 30]) {
+    // the frame never runs past the terminal: four cells short of it, down to 30
+    const w = Math.max(30, columns - 4)
     const open = lines(renderBand(t, p, { agents, now: 60_000, columns, open: true, onToggle: () => {}, tasksCommand: 'tasks' }))
     for (const row of open) expect(cellWidth(row)).toBe(w)
     const strip = flat(renderBand(t, p, { agents, now: 60_000, columns, open: false, onToggle: () => {}, tasksCommand: null }))

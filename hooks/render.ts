@@ -195,7 +195,8 @@ export type PlanOptions = {
 const PLAN_INSET = 2
 // a plan is prose: its card stops at a readable line on a wide terminal
 const PLAN_MAX = 100
-const PLAN_MIN = 40
+// (it held 40, so with its inset the card ran past the edge under 44 columns)
+const PLAN_MIN = 24
 
 // a blank row sits above a block, except right under a heading (the reply's rhythm rule)
 function gapAbove(prev: Block | undefined, b: Block): number {

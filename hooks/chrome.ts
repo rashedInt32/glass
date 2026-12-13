@@ -922,6 +922,10 @@ export function renderMessageRow(t: Table, p: Palette, name: string): RenderElem
 // ---- background band -----------------------------------------------------
 
 const BAND_ROWS = 5
+// the narrowest frame the band draws: what its closed strip needs with no
+// face and no time. It held 40, so under 44 columns the band ran past the
+// terminal's right edge
+const BAND_MIN = 30
 const COL_NAME = 20
 const COL_MODEL = 22
 const COL_STAGE = 14
@@ -977,7 +981,7 @@ export function renderBand(t: Table, p: Palette, o: BandOptions): RenderElement 
   const { agents, now } = o
   // the engine draws its `[-]` collapse mark over the band's top-right
   // cells; the frame stops four short of it (2026-10-04)
-  const w = Math.max(40, o.columns - 4)
+  const w = Math.max(BAND_MIN, o.columns - 4)
   const oldest = agents.reduce((n, a) => Math.min(n, a.startedAt), now)
   const elapsed = fmtDuration(Math.max(0, now - oldest))
   const titleText = `background${sep}${agents.length}`
@@ -1005,8 +1009,10 @@ export function renderBand(t: Table, p: Palette, o: BandOptions): RenderElement 
     const lead = `${G.rule} `
     const titleStr = `${G.dotted} background${sep}${agents.length} `
     const mid = ` ${G.rule} `
-    const tail = ` ${elapsed} ${G.rule}`
-    const fixedFor = (faces: string) => cellWidth(lead + titleStr) + 1 + cellWidth(mid + faces) + 2 + 1 + cellWidth(tail)
+    const fixedWith = (faces: string, time: string) => cellWidth(lead + titleStr) + 1 + cellWidth(mid + faces) + 2 + 1 + cellWidth(time + G.rule)
+    // a strip too narrow for the time drops it, as the open band's edge does
+    const time = w - fixedWith('', ` ${elapsed} `) >= 1 ? ` ${elapsed} ` : ' '
+    const fixedFor = (faces: string) => fixedWith(faces, time)
     // a narrow terminal drops the oldest faces, all of them if it must, so
     // 16 cells stay for the name and the fill; the name then takes what is
     // left but one
@@ -1028,14 +1034,17 @@ export function renderBand(t: Table, p: Palette, o: BandOptions): RenderElement 
         t.Text({ color: p.warn, children: [faces] }),
         t.Text({ color: p.meta, children: [`  ${name} `] }),
         t.Text({ color: p.accent, children: [G.rule.repeat(fill)] }),
-        t.Text({ color: p.meta, children: [` ${elapsed} `] }),
+        t.Text({ color: p.meta, children: [time] }),
         t.Text({ color: p.accent, children: [G.rule] }),
       ],
     })
   }
 
   // the top edge: arc, rule, the title, rules to the elapsed time, arc
-  const topUsed = cellWidth(`${G.arcTL}${G.rule} ${G.dotted} background${sep}${agents.length} `) + 1 + 1 + cellWidth(` ${elapsed} ${G.rule}${G.arcTR}`)
+  // (a frame too narrow for the time drops it, so the edge never runs long)
+  const topBase = cellWidth(`${G.arcTL}${G.rule} ${G.dotted} background${sep}${agents.length} `) + 1 + 1 + cellWidth(`${G.rule}${G.arcTR}`)
+  const timeText = w - topBase - cellWidth(` ${elapsed} `) >= 1 ? ` ${elapsed} ` : ''
+  const topUsed = topBase + cellWidth(timeText)
   const top = t.Box({
     flexDirection: 'row',
     children: [
@@ -1043,7 +1052,7 @@ export function renderBand(t: Table, p: Palette, o: BandOptions): RenderElement 
       title,
       chevron,
       t.Text({ color: p.accent, children: [' ' + G.rule.repeat(Math.max(1, w - topUsed))] }),
-      t.Text({ color: p.meta, children: [` ${elapsed} `] }),
+      ...(timeText ? [t.Text({ color: p.meta, children: [timeText] })] : []),
       t.Text({ color: p.accent, children: [G.rule + G.arcTR] }),
     ],
   })
@@ -1092,12 +1101,15 @@ export function renderBand(t: Table, p: Palette, o: BandOptions): RenderElement 
   }
   const hint = 'They outlive this turn'
   const cmd = o.tasksCommand ? `/${o.tasksCommand}` : ''
-  const bottomUsed = 2 + 1 + cellWidth(hint) + 1 + (cmd ? cellWidth(cmd) + 2 : 0) + 2
+  // the note goes first on a narrow frame; the command stays
+  const bottomBase = 2 + 1 + (cmd ? cellWidth(cmd) + 2 : 0) + 2
+  const hintText = w - bottomBase - cellWidth(hint) - 1 >= 1 ? hint + ' ' : ''
+  const bottomUsed = bottomBase + cellWidth(hintText)
   const bottom = t.Box({
     flexDirection: 'row',
     children: [
       t.Text({ color: p.accent, children: [G.arcBL + G.rule + ' '] }),
-      t.Text({ color: p.faint, children: [hint + ' '] }),
+      ...(hintText ? [t.Text({ color: p.faint, children: [hintText] })] : []),
       t.Text({ color: p.accent, children: [G.rule.repeat(Math.max(1, w - bottomUsed))] }),
       ...(cmd ? [t.Text({ color: p.meta, children: [` ${cmd} `] })] : []),
       t.Text({ color: p.accent, children: [G.rule + G.arcBR] }),
