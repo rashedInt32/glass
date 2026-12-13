@@ -205,7 +205,7 @@ test('an event row: a tick and the first line, a cross on a failed task, the dur
 })
 
 test('painted Bash output: the connector, then each line with its words in their colors', async () => {
-  const out = renderToolOutput(t, p, ['M hooks/render.ts', '14 passed, 0 failed', 'third', 'fourth'], { columns: 80, maxLines: 3 })
+  const out = renderToolOutput(t, p, ['M hooks/render.ts', '14 passed, 2 failed', 'third', 'fourth'], { columns: 80, maxLines: 3 })
   const text = flat(out)
   expect(text.startsWith(G.pipe + 'M hooks/render.ts')).toBe(true)
   // the fold keeps the last line and hides the middle one
@@ -213,7 +213,7 @@ test('painted Bash output: the connector, then each line with its words in their
   expect(text).not.toContain('third')
   expect(text).toContain(G.pipe + G.ellipsis + ' +1 line')
   expect(text).toContain('M hooks/render.ts')
-  expect(text).toContain('14 passed, 0 failed')
+  expect(text).toContain('14 passed, 2 failed')
   // the path and the status words carry their palette colors
   const colors: string[] = []
   const walk = (n: RenderNode) => {

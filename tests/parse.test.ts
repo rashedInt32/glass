@@ -124,9 +124,11 @@ test('tool output lines paint git codes, commands, paths, numbers, status words'
   expect(colored('M hooks/render.ts')).toEqual(['warn:M', 'path:hooks/render.ts'])
   expect(colored('?? docs/demo.png')).toEqual(['comment:?', 'comment:?', 'path:docs/demo.png'])
   expect(colored('tmux new-session -s main')).toEqual(['cmd:tmux', 'sub:new-session', 'flag:-s', 'sub:main'])
-  expect(colored('test result: ok. 12 passed; 0 failed; finished in 0.16s')).toEqual([
-    'ok:ok', 'num:12', 'ok:passed', 'num:0', 'err:failed', 'num:0.16s',
+  expect(colored('test result: FAILED. 12 passed; 3 failed; finished in 0.16s')).toEqual([
+    'err:FAILED', 'num:12', 'ok:passed', 'num:3', 'err:failed', 'num:0.16s',
   ])
+  // a zero count is no alarm (tests/output-zero.test.ts)
+  expect(colored('test result: ok. 12 passed; 0 failed; finished in 0.16s')).toEqual(['ok:ok', 'num:12', 'ok:passed', 'num:0', 'num:0.16s'])
   expect(colored('warning: unused at src/main.rs:120:9')).toEqual(['warn:warning', 'path:src/main.rs', 'num::120:9'])
 })
 

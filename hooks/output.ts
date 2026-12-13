@@ -20,9 +20,15 @@ const NUMBER_RE = /^\d+(?:\.\d+)*(?:[A-Za-z]{1,2}|%)?$/
 /** a run of output text; `color` absent means the output's own gray */
 export type Segment = { text: string; color?: keyof Palette }
 
-function wordSegments(raw: string): Segment[] {
+// a count of none before an alarm word: `0 failed`, `no errors`
+const NONE_RE = /^(?:0|no|No|NO|zero|without)$/
+
+// `none`: the word counts nothing (`0 fail`, `no errors`, `errors: 0`), so
+// an error or warning word takes no color: a clean run showed a red word
+function wordSegments(raw: string, none = false): Segment[] {
   const { lead, word, tail } = bareWord(raw)
   if (!word) return [{ text: raw }]
+  if (none && (ERR_WORDS.has(word) || WARN_WORDS.has(word))) return [{ text: raw }]
   const wrap = (color: keyof Palette, body = word): Segment[] => [
     ...(lead ? [{ text: lead }] : []),
     { text: body, color },
@@ -47,7 +53,16 @@ function wordSegments(raw: string): Segment[] {
 
 // plain text: words and the whitespace between them
 function textSegments(text: string): Segment[] {
-  return text.split(/(\s+)/).flatMap(part => (part === '' ? [] : /^\s+$/.test(part) ? [{ text: part }] : wordSegments(part)))
+  const parts = text.split(/(\s+)/)
+  let prev = ''
+  return parts.flatMap((part, i) => {
+    if (part === '') return []
+    if (/^\s+$/.test(part)) return [{ text: part }]
+    // the word before it, or the count after its colon
+    const none = NONE_RE.test(bareWord(prev).word ?? '') || (/[:=]$/.test(part) && /^0(?:\D|$)/.test(parts[i + 2] ?? ''))
+    prev = part
+    return wordSegments(part, none)
+  })
 }
 
 // git status codes at the start of a line: `M src/x.rs`, `?? new/`
