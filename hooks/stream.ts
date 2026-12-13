@@ -47,13 +47,19 @@ export function seqIn(text: string): number | undefined {
  * The streamed text of the newest messages, by the engine's message_id, and
  * the sequence number each one's marker carries.
  */
+// the text the store holds, in characters. It held the newest 64 messages:
+// a turn with tool calls streams several, so a long session passed that and
+// a resize redrew its oldest replies as empty rows
+const STORE_CHARS = 8_000_000
+
 export class StreamStore {
   private readonly texts = new Map<string, string>()
   private readonly seqs = new Map<string, number>()
   private readonly ids: string[] = []
   private next = 0
+  private held = 0
 
-  constructor(private readonly cap = 64) {}
+  constructor(private readonly cap = STORE_CHARS) {}
 
   /** Adds a flush's lines; answers the message's sequence number. */
   add(id: string, delta: string): number {
@@ -63,14 +69,20 @@ export class StreamStore {
       this.seqs.set(id, seq)
       this.ids[seq] = id
       this.texts.set(id, '')
-      // forget the oldest past the cap; their rows keep the marker and draw
-      // empty, which only a redraw of a very old reply could show
-      for (const old of this.texts.keys()) {
-        if (this.texts.size <= this.cap) break
-        this.texts.delete(old)
-      }
     }
-    this.texts.set(id, (this.texts.get(id) ?? '') + delta)
+    // a message already forgotten stays forgotten: half a reply would draw
+    const before = this.texts.get(id)
+    if (before === undefined) return seq
+    this.texts.set(id, before + delta)
+    this.held += delta.length
+    // forget the oldest past the budget, never the one being fed; their rows
+    // keep the marker and draw empty, which only a redraw of a very old
+    // reply could show
+    for (const [old, text] of this.texts) {
+      if (this.held <= this.cap || old === id) break
+      this.texts.delete(old)
+      this.held -= text.length
+    }
     return seq
   }
 
