@@ -758,7 +758,7 @@ function renderInlines(c: Ctx, inlines: Inline[]): RenderNode[] {
       case 'strike':
         return [t.Text({ strikethrough: true, children: renderInlines(c, n.children) })]
       case 'link':
-        return [renderLink(c, n.text, n.href)]
+        return [renderLink(c, n.text, n.href, n.label)]
       case 'code':
         return [renderCode(c, n.text)]
     }
@@ -824,11 +824,33 @@ function renderWords(c: Ctx, text: string): RenderNode[] {
   return out
 }
 
-function renderLink(c: Ctx, label: string, href: string): RenderElement {
+// A link: its label underlined in the URL color, a Link when the href is one
+// the element takes. A label with markup draws its own inlines. An href that
+// names a file (`hooks/render.ts#L42`) is a path: the path color, and the
+// file viewer's link where file links are on, as the same path typed bare is.
+function renderLink(c: Ctx, label: string, href: string, inlines?: Inline[]): RenderElement {
   const { t, p } = c
-  const styled = t.Text({ color: p.url, underline: true, children: cut(label) })
+  // no file links inside the label: a Link never nests in a Link
+  const body = inlines ? renderInlines({ t, p, m: c.m }, inlines) : cut(label)
   const safe = safeHref(href)
-  return safe ? t.Link({ href: safe, children: [styled] }) : styled
+  if (safe) return t.Link({ href: safe, children: [t.Text({ color: p.url, underline: true, children: body })] })
+  const file = fileTarget(href)
+  if (!file) return t.Text({ color: p.url, underline: true, children: body })
+  const drawn = t.Text({ color: p.path, children: body })
+  const to = c.link?.(file.path, file.line) ?? null
+  return to ? t.Link({ href: to, children: [drawn] }) : drawn
+}
+
+// the file an href names, with its line (`#L42` or `:42`); null for an
+// anchor, another scheme, or a query
+function fileTarget(href: string): { path: string; line: number | null } | null {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('file://')) return null
+  const [raw = '', frag = ''] = href.replace(/^file:\/\//, '').split('#')
+  if (raw === '' || /[\s?%]/.test(raw)) return null
+  const colon = /^(.+?):(\d+)(?::\d+)?$/.exec(raw)
+  const hash = /^L(\d+)/.exec(frag)
+  const line = hash ? Number(hash[1]) : colon ? Number(colon[2]) : null
+  return { path: colon ? colon[1]! : raw, line: line !== null && line > 0 ? line : null }
 }
 
 // the Link element refuses the whole tree on a bad href, so be strict

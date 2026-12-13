@@ -8,7 +8,9 @@ export type Inline =
   | { kind: 'text'; text: string }
   | { kind: 'code'; text: string }
   | { kind: 'bold' | 'italic' | 'strike'; children: Inline[] }
-  | { kind: 'link'; text: string; href: string }
+  // `label`: the label's own inlines when it carries markup (`[`a.ts`](a.ts)`);
+  // `text` is always its plain text
+  | { kind: 'link'; text: string; href: string; label?: Inline[] }
 
 // `blocks`: fences (0.4.22), tables (0.24.0) and paragraphs indented under
 // the item, drawn under its text
@@ -325,9 +327,11 @@ export function inlineText(inlines: Inline[]): string {
 }
 
 // sticky: matched at `lastIndex`, so a long run is never copied per bracket
-const URL_RE = /https?:\/\/[^\s<>)]+/y
+// one pair of parentheses may sit inside (`.../Foo_(bar)`); a closing one
+// with no opener is the sentence's
+const URL_RE = /https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))+/y
 // `[label](href)` and `[label](href "title")`; the title is not drawn
-const MD_LINK_RE = /\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/y
+const MD_LINK_RE = /\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/y
 
 export function parseInline(src: string): Inline[] {
   const out: Inline[] = []
@@ -393,7 +397,13 @@ export function parseInline(src: string): Inline[] {
       const m = MD_LINK_RE.exec(src)
       if (m) {
         flush()
-        out.push({ kind: 'link', text: m[1]!, href: m[2]! })
+        // the label is markdown too: its backticks and stars are markup, not
+        // text. A label holding a link of its own (a URL as the label) stays
+        // plain, so no link nests in another
+        const label = parseInline(m[1]!)
+        const nested = label.some(x => x.kind === 'link')
+        const plain = nested || label.every(x => x.kind === 'text')
+        out.push({ kind: 'link', text: nested ? m[1]! : inlineText(label), href: m[2]!, ...(plain ? {} : { label }) })
         i = at + m[0].length
         continue
       }
