@@ -10,8 +10,8 @@ export type Inline =
   | { kind: 'bold' | 'italic' | 'strike'; children: Inline[] }
   | { kind: 'link'; text: string; href: string }
 
-// `blocks`: fences (0.4.22) and tables (0.24.0) indented under the item,
-// drawn under its text
+// `blocks`: fences (0.4.22), tables (0.24.0) and paragraphs indented under
+// the item, drawn under its text
 export type ListItem = { depth: number; marker: string; task?: 'todo' | 'done'; inlines: Inline[]; blocks?: Block[] }
 export type CalloutRow = { label: string; inlines: Inline[] }
 export type Align = 'left' | 'center' | 'right'
@@ -39,6 +39,8 @@ const TABLE_SEP_RE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 const FENCE_RE = /^(\s{0,3})(`{3,}|~{3,})\s*([\w+#.-]*)[^`]*$/
 // a fence indented under a list item, any depth
 const ITEM_FENCE_RE = /^(\s+)(`{3,}|~{3,})\s*([\w+#.-]*)[^`]*$/
+// text indented under a list item: two spaces or a tab at least
+const ITEM_TEXT_RE = /^(?: {2,}|\t)\s*\S/
 const QUOTE_RE = /^\s*>\s?(.*)$/
 const RAW_START_RE = /^\s*<[a-zA-Z!/]/
 // `**Bottom line**`, `**Bottom line**:` and `**Bottom line:**`
@@ -140,7 +142,7 @@ export function parseMarkdown(input: string): Block[] {
           // a blank inside an item's fence is the fence's; otherwise the
           // list goes on only into another item, or into a fence or a table
           // indented under the item
-          if (i + 1 < lines.length && (LIST_RE.test(lines[i + 1]!) || ITEM_FENCE_RE.test(lines[i + 1]!) || isItemTable(i + 1)) && items.length > 0) {
+          if (i + 1 < lines.length && (LIST_RE.test(lines[i + 1]!) || ITEM_FENCE_RE.test(lines[i + 1]!) || isItemTable(i + 1) || ITEM_TEXT_RE.test(lines[i + 1]!)) && items.length > 0) {
             i++
             continue
           }
@@ -174,6 +176,14 @@ export function parseMarkdown(input: string): Block[] {
           const table = readTable(lines, i, true)
           items[items.length - 1]!.blocks.push(table.block)
           i = table.next
+          continue
+        } else if (ITEM_TEXT_RE.test(l) && items.length > 0 && (lines[i - 1] ?? '').trim() === '') {
+          // a paragraph typed under the item after a blank line (`1. Step`,
+          // a blank, `   Why.`) draws under its text; it used to end the
+          // list, so `2.` started a new one and the numbers lost their column
+          const para: string[] = []
+          while (i < lines.length && ITEM_TEXT_RE.test(lines[i]!) && !LIST_RE.test(lines[i]!) && !ITEM_FENCE_RE.test(lines[i]!) && !isItemTable(i)) para.push(lines[i++]!.trim())
+          items[items.length - 1]!.blocks.push({ kind: 'paragraph', inlines: parseInline(para.join('\n')) })
           continue
         } else if (/^\s+\S/.test(l) && items.length > 0) {
           items[items.length - 1]!.text += '\n' + l.trim()
