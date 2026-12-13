@@ -44,3 +44,9 @@ test('the quote bar counts the rail row', async () => {
   expect(quoteRows(parseMarkdown(FIVE), 80)).toBe(6)
   expect(quoteRows(parseMarkdown('- [ ] a\n- [ ] b\n- [ ] c'), 80)).toBe(3)
 })
+
+test('in a list that opens with numbered steps, the rail sits above the first task, not above the steps', async () => {
+  const out = text(draw('1. One.\n2. Two.\n\n- [x] Checked\n- [ ] Not yet\n- [ ] Nor this'))
+  expect(out.indexOf('Two.')).toBeLessThan(out.indexOf('1 of 3'))
+  expect(out.indexOf('1 of 3')).toBeLessThan(out.indexOf('Checked'))
+})

@@ -531,6 +531,7 @@ function renderRail(c: Ctx, done: number, total: number): RenderElement {
 function renderList(c: Ctx, items: ListItem[]): RenderElement {
   const { t, p, m } = c
   const progress = taskProgress(items)
+  const firstTask = items.findIndex(it => it.task !== undefined)
   const { indent, numWidth } = listLayout(items)
   const marker = (it: ListItem): RenderElement => {
     // a done task is the one list mark that gets a color, as in tidepool
@@ -558,7 +559,12 @@ function renderList(c: Ctx, items: ListItem[]): RenderElement {
     })
   return t.Box({
     flexDirection: 'column',
-    children: [...(progress ? [renderRail(c, progress.done, progress.total)] : []), ...items.map((it, i) => {
+    // the rail sits right above the first task: a list that opens with
+    // numbered steps and ends in a checklist had it over the steps (0.26.2)
+    children: items.flatMap((it, i) => (progress && i === firstTask ? [renderRail(c, progress.done, progress.total), item(it, i)] : [item(it, i)])),
+  })
+  function item(it: ListItem, i: number): RenderElement {
+    {
       // zero rows between items, except one each side of a card under an
       // item: text touching a tint read as a glitch
       const air = i > 0 && (items[i - 1]!.blocks?.length ?? 0) > 0
@@ -571,8 +577,8 @@ function renderList(c: Ctx, items: ListItem[]): RenderElement {
         flexDirection: 'column',
         children: [row(it, i, air), ...it.blocks.map(b => t.Box({ marginLeft: under, marginTop: 1, children: [renderBlock(inner, b)] }))],
       })
-    })],
-  })
+    }
+  }
 }
 
 // cells an item's marker takes before its text
