@@ -6,7 +6,7 @@ import type { Elements, RenderElement, RenderNode } from 'claude-code'
 import { G } from './glyphs'
 import { codeColor, highlight } from './highlight'
 import { inlineText } from './markdown'
-import type { Align, Block, CalloutRow, Inline, ListItem } from './markdown'
+import type { Alert, Align, Block, CalloutRow, Inline, ListItem } from './markdown'
 import type { Palette } from './palette'
 import { bareWord, isUrl, pathLike } from './paths'
 import { isPrivateNote, needsAttention } from './prose'
@@ -56,6 +56,11 @@ const LABEL_COLOR: Record<string, keyof Palette> = {
 // the prompt tip's labels are three wide, so its column is too
 const TIP_LABEL_WIDTH = 3
 const labelWidth = (tone?: 'tip') => (tone === 'tip' ? TIP_LABEL_WIDTH : LABEL_WIDTH)
+// a GitHub alert's title and bar: the palette's color for that kind of news
+const ALERT_COLOR: Record<Alert, keyof Palette> = { note: 'accent', tip: 'ok', important: 'fix', warning: 'warn', caution: 'err' }
+// the cells a callout row spends before its text: the bar, a pad, then the
+// label column and its gap; an alert has no labels
+const calloutLead = (tone?: 'tip', alert?: Alert) => (alert ? 2 : 2 + labelWidth(tone) + 2)
 
 // the API bounds a Text or Code string at this many characters
 const MAX_TEXT = 10000
@@ -303,7 +308,7 @@ function renderBlock(c: Ctx, b: Block): RenderElement {
     case 'table':
       return renderTable(c, b.header, b.align, b.rows, b.raw)
     case 'callout':
-      return renderCallout(c, b.title, b.rows, b.tone)
+      return renderCallout(c, b.title, b.rows, b.tone, b.alert)
   }
 }
 
@@ -567,10 +572,12 @@ function blockRows(b: Block, m: number): number {
       // a table too wide even squeezed is the engine's Markdown, estimated as raw is
       return tableColumns(b.header, b.rows, m) ? b.rows.length + 2 : wrappedLines([{ kind: 'text', text: b.raw }], m)
     case 'callout': {
-      const lw = labelWidth(b.tone)
-      const rowWidth = (r: CalloutRow) => 2 + lw + 2 + inlineWidth(r.inlines) + 1
+      // an alert with no body yet is its title alone
+      if (b.alert && b.rows.length === 0) return 1
+      const lead = calloutLead(b.tone, b.alert)
+      const rowWidth = (r: CalloutRow) => lead + inlineWidth(r.inlines) + 1
       const width = cardWidth(m, Math.max(0, ...b.rows.map(rowWidth)))
-      const textWidth = width - 2 - lw - 2 - 1
+      const textWidth = width - lead - 1
       return 1 + Math.max(1, b.rows.reduce((n, r) => n + wrappedLines(r.inlines, textWidth), 0))
     }
   }
@@ -689,14 +696,19 @@ function wrappedLines(inlines: Inline[], width: number): number {
 // gold for the title, bar and labels so it never reads as a Bottom line,
 // and the Try row (the rewritten prompt) italic in `ok`: the better
 // version. `accentUser` was 0.18.0; prism's is coral, beside its error red.
-function renderCallout(c: Ctx, title: string, rows: CalloutRow[], tone?: 'tip'): RenderElement {
+// A GitHub alert (`alert`) is the same card with no label column: its title
+// is the kind (`Warning`), title and bar in that kind's color, each
+// paragraph a row. With no body yet it is the title alone.
+function renderCallout(c: Ctx, title: string, rows: CalloutRow[], tone?: 'tip', alert?: Alert): RenderElement {
   const { t, p } = c
   const tip = tone === 'tip'
   const lw = labelWidth(tone)
-  const bar = tip ? p.mark : p.calloutBar
-  const rowWidth = (r: CalloutRow) => 2 + lw + 2 + inlineWidth(r.inlines) + 1
+  const bar = alert ? p[ALERT_COLOR[alert]]! : tip ? p.mark : p.calloutBar
+  if (alert && rows.length === 0) return t.Text({ weight: 'semibold', color: bar, children: [title] })
+  const lead = calloutLead(tone, alert)
+  const rowWidth = (r: CalloutRow) => lead + inlineWidth(r.inlines) + 1
   const width = cardWidth(c.m, Math.max(0, ...rows.map(rowWidth)))
-  const textWidth = width - 2 - lw - 2 - 1
+  const textWidth = width - lead - 1
   const lines = rows.map(r => wrappedLines(r.inlines, textWidth))
   // each row's wrapped lines; the title is outside the card
   const height = Math.max(1, lines.reduce((n, l) => n + l, 0))
@@ -721,11 +733,15 @@ function renderCallout(c: Ctx, title: string, rows: CalloutRow[], tone?: 'tip'):
             flexDirection: 'row',
             children: [
               // a fixed-width box, so a long row never squeezes the label column
-              t.Box({
-                width: lw + 2,
-                flexShrink: 0,
-                children: [t.Text({ weight: 'semibold', color: labelColor(r), children: [r.label.padEnd(lw) + '  '] })],
-              }),
+              ...(alert
+                ? []
+                : [
+                    t.Box({
+                      width: lw + 2,
+                      flexShrink: 0,
+                      children: [t.Text({ weight: 'semibold', color: labelColor(r), children: [r.label.padEnd(lw) + '  '] })],
+                    }),
+                  ]),
               t.Box({
                 flexGrow: 1,
                 flexShrink: 1,

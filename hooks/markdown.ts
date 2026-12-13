@@ -17,6 +17,7 @@ export type Inline =
 export type ListItem = { depth: number; marker: string; task?: 'todo' | 'done'; inlines: Inline[]; blocks?: Block[] }
 export type CalloutRow = { label: string; inlines: Inline[] }
 export type Align = 'left' | 'center' | 'right'
+export type Alert = 'note' | 'tip' | 'important' | 'warning' | 'caution'
 
 export type Block =
   | { kind: 'paragraph'; inlines: Inline[] }
@@ -29,7 +30,9 @@ export type Block =
   // align: null where the separator names none (`---`), so a numeric column can right-align
   | { kind: 'table'; header: Inline[][]; align: (Align | null)[]; rows: Inline[][][]; raw: string }
   // tone 'tip': the prompt tip card (0.18.0), Why / Try rows in the mark color
-  | { kind: 'callout'; title: string; rows: CalloutRow[]; tone?: 'tip' }
+  // alert: a GitHub alert (`> [!WARNING]`): the same card, no label column,
+  // title and bar in the kind's color
+  | { kind: 'callout'; title: string; rows: CalloutRow[]; tone?: 'tip'; alert?: Alert }
 
 const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
 const TASK_RE = /^\[([ xX])\]\s+(.*)$/
@@ -123,7 +126,7 @@ export function parseMarkdown(input: string): Block[] {
       // heading, a list or a fence right under it is its own block (it drew
       // inside the quote bar)
       while (i < lines.length && lines[i]!.trim() !== '' && (QUOTE_RE.test(lines[i]!) || !startsBlock(i))) inner.push(lines[i++]!.replace(QUOTE_RE, '$1'))
-      blocks.push(tipBlock(inner) ?? { kind: 'quote', blocks: parseMarkdown(inner.join('\n')) })
+      blocks.push(tipBlock(inner) ?? alertBlock(inner) ?? { kind: 'quote', blocks: parseMarkdown(inner.join('\n')) })
       continue
     }
     if (RAW_START_RE.test(line)) {
@@ -303,6 +306,25 @@ function tipBlock(inner: string[]): Block | null {
   return { kind: 'callout', title: head[1]!, rows, tone: 'tip' }
 }
 
+// A GitHub alert: a quote whose first line is `[!NOTE]`, `[!TIP]`,
+// `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`. Its paragraphs are the card's
+// rows. A body with a list or a fence stays a quote, the tag a bold title:
+// a card row holds prose only.
+const ALERT_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i
+function alertBlock(inner: string[]): Block | null {
+  const m = ALERT_RE.exec(inner[0]!.trim())
+  if (!m) return null
+  const alert = m[1]!.toLowerCase() as Alert
+  const title = alert[0]!.toUpperCase() + alert.slice(1)
+  const body = parseMarkdown(inner.slice(1).join('\n'))
+  const rows: CalloutRow[] = []
+  for (const b of body) {
+    if (b.kind !== 'paragraph') return { kind: 'quote', blocks: [{ kind: 'paragraph', inlines: [{ kind: 'bold', children: [{ kind: 'text', text: title }] }] }, ...body] }
+    rows.push({ label: '', inlines: b.inlines })
+  }
+  return { kind: 'callout', title, alert, rows }
+}
+
 // `**Bottom line**` as a title-only card followed by a list: the list items
 // are its rows
 function mergeCallouts(blocks: Block[]): Block[] {
@@ -310,7 +332,7 @@ function mergeCallouts(blocks: Block[]): Block[] {
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i]!
     const next = blocks[i + 1]
-    if (b.kind === 'callout' && b.tone !== 'tip' && b.rows.length === 0 && next?.kind === 'list') {
+    if (b.kind === 'callout' && b.tone !== 'tip' && !b.alert && b.rows.length === 0 && next?.kind === 'list') {
       out.push({ kind: 'callout', title: b.title, rows: next.items.map(it => calloutRowOf(it.inlines)) })
       i++
       continue
