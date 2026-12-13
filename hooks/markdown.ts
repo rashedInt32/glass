@@ -114,7 +114,10 @@ export function parseMarkdown(input: string): Block[] {
     }
     if (QUOTE_RE.test(line)) {
       const inner: string[] = []
-      while (i < lines.length && lines[i]!.trim() !== '') inner.push(lines[i++]!.replace(QUOTE_RE, '$1'))
+      // a line with no `>` goes on with the quote only as paragraph text: a
+      // heading, a list or a fence right under it is its own block (it drew
+      // inside the quote bar)
+      while (i < lines.length && lines[i]!.trim() !== '' && (QUOTE_RE.test(lines[i]!) || !startsBlock(i))) inner.push(lines[i++]!.replace(QUOTE_RE, '$1'))
       blocks.push(tipBlock(inner) ?? { kind: 'quote', blocks: parseMarkdown(inner.join('\n')) })
       continue
     }
