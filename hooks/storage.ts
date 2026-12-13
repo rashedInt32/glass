@@ -7,6 +7,7 @@
 // `/storage clean [days]` finds what is safe to clear: sessions idle for
 // `days` (30 by default), CLI versions no live process runs, and Claude
 // worktrees (under <repo>/.claude/worktrees) with no uncommitted changes,
+// no ignored file beyond what an install or a build makes again,
 // on a branch, and not locked by a live session. It asks in the engine's own dialog which groups to clear, and
 // deletes nothing unless the person picks one.
 //
@@ -249,6 +250,29 @@ async function liveLockedVersions($: EngineInterface, roots: Roots): Promise<str
   return lockedVersions(names, alive)
 }
 
+// what an install or a build makes again. Any other ignored file may be the
+// person's own (local settings, a database, notes), and `git worktree remove`
+// deletes ignored files without refusing
+const REGENERABLE = new Set(['node_modules', '.DS_Store', '__pycache__', '.next', '.turbo', '.cache', '.venv', 'dist', 'build', 'target', 'coverage'])
+
+/** `git status --porcelain --ignored=matching -z` output -> removing the worktree loses nothing */
+export function worktreeClean(stdout: string): boolean {
+  for (const entry of stdout.split('\0')) {
+    if (!entry) continue
+    // a changed or untracked file; a rename's second field lands here too
+    if (!entry.startsWith('!! ')) return false
+    const name = entry.slice(3).replace(/\/$/, '').split('/').pop() ?? ''
+    if (!REGENERABLE.has(name)) return false
+  }
+  return true
+}
+
+// git failing or timing out reads as not clean
+async function isClean($: EngineInterface, path: string): Promise<boolean> {
+  const s = await $.process.run(['git', '-C', path, 'status', '--porcelain', '--ignored=matching', '-z'], { timeoutMs: 10_000 }).catch(() => undefined)
+  return s?.exitCode === 0 && worktreeClean(s.stdout)
+}
+
 async function worktreesOf($: EngineInterface, repo: string, sessionCwd: string): Promise<Omit<Worktree, 'bytes'>[]> {
   const r = await $.process.run(['git', '-C', repo, 'worktree', 'list', '--porcelain'], { timeoutMs: 10_000 }).catch(() => undefined)
   if (!r || r.exitCode !== 0) return []
@@ -264,11 +288,7 @@ async function worktreesOf($: EngineInterface, repo: string, sessionCwd: string)
     // the worktree drops the only ref to them
     if (/^(locked|detached)\b/m.test(block)) continue
     const missing = /^prunable/m.test(block) || !(await $.fs.exists(path))
-    let clean = false
-    if (!missing) {
-      const s = await $.process.run(['git', '-C', path, 'status', '--porcelain'], { timeoutMs: 10_000 }).catch(() => undefined)
-      clean = s?.exitCode === 0 && s.stdout.trim() === ''
-    }
+    const clean = !missing && (await isClean($, path))
     out.push({ repo, path, clean, missing })
   }
   return out
@@ -381,7 +401,13 @@ export async function clear($: EngineInterface, plan: Plan, keys: ReadonlySet<st
     for (const w of plan.worktrees) {
       // no --force: git refuses a worktree that changed since the scan; its
       // branch stays. A missing one goes the same way, its entry alone: a
-      // bare `worktree prune` would drop every prunable worktree in the repo
+      // bare `worktree prune` would drop every prunable worktree in the repo.
+      // Git does not refuse for an ignored file, so the scan's check runs
+      // again here, right before the removal
+      if (!w.missing && !(await isClean($, w.path))) {
+        problems.push(`kept ${w.path}: it holds changes or files git ignores`)
+        continue
+      }
       const r = await $.process.run(['git', '-C', w.repo, 'worktree', 'remove', w.path], { timeoutMs: 60_000 }).catch(() => undefined)
       if (r?.exitCode === 0) removed += 1
       else problems.push(`git kept ${w.path}${r?.stderr ? ': ' + r.stderr.trim().split('\n')[0] : ''}`)
