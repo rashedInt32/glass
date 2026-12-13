@@ -1,0 +1,75 @@
+import { expect, test } from 'claude-code/testing'
+import type { Elements, RenderElement, RenderNode } from 'claude-code'
+import { G } from '../hooks/glyphs'
+import { parseMarkdown } from '../hooks/markdown'
+import { PALETTES } from '../hooks/palette'
+import { planSection, renderReplyPlan } from '../hooks/render'
+
+const p = PALETTES.prism
+const el = (type: string) => (props: Record<string, unknown>) => ({ type, props }) as unknown as RenderElement
+const t = { Box: el('Box'), Text: el('Text'), Button: el('Button'), Link: el('Link'), Code: el('Code'), Markdown: el('Markdown') } as unknown as Elements['terminal']
+type Node = { type: string; props: { children?: RenderNode[] } }
+const text = (node: RenderNode): string => (typeof node === 'string' ? node : ((node as unknown as Node).props.children ?? []).map(text).join('\n'))
+
+const PLAN = '# Plan: Fix the double submit\n\n## Context\n\nA double click sends two orders.\n\n## Steps\n\n1. Verify the issue.\n2. Propose the fix.\n3. Review the diff.'
+
+test('a reply that opens with `# Plan: title` is a plan section, heading to end', async () => {
+  const blocks = parseMarkdown(PLAN)
+  expect(planSection(blocks)).toEqual({ start: 0, end: blocks.length })
+})
+
+test('a sentence before the plan stays outside it', async () => {
+  const blocks = parseMarkdown('Here is the plan.\n\n' + PLAN)
+  expect(planSection(blocks)).toEqual({ start: 1, end: blocks.length })
+})
+
+test('the section ends at the next heading of its own level or above', async () => {
+  const blocks = parseMarkdown('## Diagnosis\n\nThe handler runs twice.\n\n## Plan\n\n1. Verify.\n2. Fix.\n\n### Notes\n\nInside the plan.\n\n## Risks\n\nNone known.')
+  const sec = planSection(blocks)!
+  expect(blocks[sec.start]).toMatchObject({ kind: 'heading', level: 2 })
+  expect(blocks[sec.end]).toMatchObject({ kind: 'heading', level: 2 })
+  expect(sec.end - sec.start).toBe(4)
+})
+
+test('no plan section: a heading that only starts with the word, one too deep, one with nothing under it, a paragraph', async () => {
+  expect(planSection(parseMarkdown('# Planning notes\n\nSome text.'))).toBeNull()
+  expect(planSection(parseMarkdown('# Plan for the week\n\nSome text.'))).toBeNull()
+  expect(planSection(parseMarkdown('### Plan\n\n1. A step.'))).toBeNull()
+  expect(planSection(parseMarkdown('# Plan: Alone'))).toBeNull()
+  expect(planSection(parseMarkdown('# Plan: First\n\n# Next\n\nText.'))).toBeNull()
+  expect(planSection(parseMarkdown('Plan: do the thing.\n\n1. A step.'))).toBeNull()
+})
+
+test('a plan reply draws the card: the title and the step count in the top edge, the plan inside', async () => {
+  const blocks = parseMarkdown(PLAN)
+  const out = text(renderReplyPlan(t, blocks, p, { first: true, columns: 90, marks: true }, planSection(blocks)!))
+  expect(out).toContain(G.arcTL)
+  expect(out).toContain(G.arcBR)
+  expect(out).toContain('Fix the double submit')
+  expect(out).toContain('3 steps')
+  expect(out).toContain('Verify the issue.')
+  // the title leaves the body: it is in the edge alone
+  expect(out.split('Fix the double submit').length).toBe(2)
+})
+
+test('text before and after the plan draws outside the card, in order', async () => {
+  const blocks = parseMarkdown('Here is the plan.\n\n## Plan\n\n1. Verify.\n2. Fix.\n\n## Risks\n\nNone known.')
+  const out = text(renderReplyPlan(t, blocks, p, { first: true, columns: 90, marks: false }, planSection(blocks)!))
+  const at = (s: string) => out.indexOf(s)
+  expect(at('Here is the plan.')).toBeGreaterThan(-1)
+  expect(at('Here is the plan.')).toBeLessThan(at(G.arcTL))
+  expect(at(G.arcBR)).toBeLessThan(at('Risks'))
+  expect(at('None known.')).toBeGreaterThan(at('Risks'))
+})
+
+test('the step count is the numbered items; a checklist of checks under them is not more steps', async () => {
+  const blocks = parseMarkdown('# Plan: Count\n\n1. One.\n2. Two.\n\n- [x] Checked\n- [ ] Not yet\n- [ ] Nor this')
+  const out = text(renderReplyPlan(t, blocks, p, { first: true, columns: 90, marks: false }, planSection(blocks)!))
+  expect(out).toContain('2 steps')
+})
+
+test('a plan that is only a checklist counts its tasks as the steps', async () => {
+  const blocks = parseMarkdown('# Plan: Tasks\n\n- [x] One\n- [ ] Two\n- [ ] Three')
+  const out = text(renderReplyPlan(t, blocks, p, { first: true, columns: 90, marks: false }, planSection(blocks)!))
+  expect(out).toContain('3 steps')
+})

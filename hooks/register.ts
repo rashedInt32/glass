@@ -13,7 +13,7 @@ import { groundHex, grounded } from './theme'
 import { installTheme } from './install'
 import { choicesFor, clear, gather, parseArgs, planFrom, reportText, rootsFor } from './storage'
 import { writeIntent } from './prose'
-import { renderPlan, renderReply } from './render'
+import { planSection, renderPlan, renderReply, renderReplyPlan } from './render'
 import type { FileLink } from './render'
 import { StreamStore, flushShows, markerFor, tailFit, tailRows } from './stream'
 import { marksFor, promptForRow, turnForRow } from './rows'
@@ -719,16 +719,24 @@ export const register: Register = (on, options) => {
     // stat; the reply draws again if any is a file (0.24.0)
     const missed = new Set<string>()
     const links = linkable(e)
-    const draw = () => renderReply(t, parse(text), palette, {
-      first: e.props.isFirstOfReply,
-      columns: e.viewport?.columns ?? 80,
-      // the choice this reply was first drawn with, not the newest prompt's
-      marks: marksFor(replyMarks, text, marks),
-      // a compaction summary (read-only flag, passed on untouched; typed from
-      // 2.1.295 on, so read loosely for older type layouts)
-      summary: (e.props as { isSummary?: unknown }).isSummary === true,
-      ...(links ? { fileLink: linkFrom(missed) } : {}),
-    })
+    const blocks = parse(text)
+    // a compaction summary (read-only flag, passed on untouched; typed from
+    // 2.1.295 on, so read loosely for older type layouts)
+    const summary = (e.props as { isSummary?: unknown }).isSummary === true
+    // a plan written in the reply takes the plan card (0.26.2); a summary
+    // that quotes one does not
+    const plan = summary ? null : planSection(blocks)
+    const draw = () => {
+      const o = {
+        first: e.props.isFirstOfReply,
+        columns: e.viewport?.columns ?? 80,
+        // the choice this reply was first drawn with, not the newest prompt's
+        marks: marksFor(replyMarks, text, marks),
+        summary,
+        ...(links ? { fileLink: linkFrom(missed) } : {}),
+      }
+      return plan ? renderReplyPlan(t, blocks, palette, o, plan) : renderReply(t, blocks, palette, o)
+    }
     let reply = draw()
     if (missed.size > 0 && (await statFiles($, missed))) reply = draw()
     // the box still shows this reply: land with the draw that drops it. A

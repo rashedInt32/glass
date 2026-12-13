@@ -231,8 +231,11 @@ export function renderPlan(t: Table, blocks: Block[], p: Palette, o: PlanOptions
   const head = blocks.length > 1 && blocks[0]!.kind === 'heading' ? blocks[0]! : null
   const body = head ? blocks.slice(1) : blocks
   const name = head && head.kind === 'heading' ? inlineText(head.inlines).replace(/^(?:implementation\s+)?plan\s*[:-]\s*/i, '').trim() : ''
-  // a step is a numbered or a task item at the top of a list
-  const steps = body.reduce((n, b) => n + (b.kind === 'list' ? b.items.filter(it => it.depth === 0 && (it.task !== undefined || /^\d/.test(it.marker))).length : 0), 0)
+  // a step is a numbered item at the top of a list; a plan with none counts
+  // its task items. Both together counted a checklist of checks as more
+  // steps: eight steps and five checks read `13 steps` (0.26.2)
+  const topItems = (keep: (it: ListItem) => boolean) => body.reduce((n, b) => n + (b.kind === 'list' ? b.items.filter(it => it.depth === 0 && keep(it)).length : 0), 0)
+  const steps = topItems(it => it.task === undefined && /^\d/.test(it.marker)) || topItems(it => it.task !== undefined)
   const height = Math.max(1, body.reduce((n, b, i) => n + gapAbove(body[i - 1], b) + blockRows(b, inner), 0))
 
   // the top edge: arc, rule, the title, rules to the file, rule, arc
@@ -281,6 +284,38 @@ export function renderPlan(t: Table, blocks: Block[], p: Palette, o: PlanOptions
         ],
       }),
       edge(G.arcBL + G.rule.repeat(width - 2) + G.arcBR),
+    ],
+  })
+}
+
+// A plan written in a reply, with no plan mode (0.26.2, owner's request:
+// "it doesn't get the border design"): a heading of level 1 or 2 that reads
+// `Plan`, `Plan: <title>` or `Implementation plan: <title>`, with at least
+// one block under it. The section runs to the next heading of its own level
+// or above, so `## Risks` after `## Plan` stays outside the card.
+const PLAN_HEAD_RE = /^(?:implementation\s+)?plan\s*(?:[:-]\s*\S.*)?$/i
+export function planSection(blocks: Block[]): { start: number; end: number } | null {
+  const start = blocks.findIndex(b => b.kind === 'heading' && b.level <= 2 && PLAN_HEAD_RE.test(inlineText(b.inlines).trim()))
+  if (start < 0) return null
+  const head = blocks[start]!
+  const level = head.kind === 'heading' ? head.level : 1
+  const next = blocks.findIndex((b, i) => i > start && b.kind === 'heading' && b.level <= level)
+  const end = next < 0 ? blocks.length : next
+  return end - start > 1 ? { start, end } : null
+}
+
+// The reply around its plan: what stands before it as a reply draws, the
+// plan as the card ExitPlanMode's result gets, then the rest.
+export function renderReplyPlan(t: Table, blocks: Block[], p: Palette, o: RenderOptions, sec: { start: number; end: number }): RenderElement {
+  const before = blocks.slice(0, sec.start)
+  const after = blocks.slice(sec.end)
+  const card = renderPlan(t, blocks.slice(sec.start, sec.end), p, { columns: o.columns, ...(o.fileLink ? { fileLink: o.fileLink } : {}) })
+  return t.Box({
+    flexDirection: 'column',
+    children: [
+      ...(before.length ? [renderReply(t, before, p, { ...o, summary: false })] : []),
+      t.Box({ flexDirection: 'column', marginTop: before.length || o.first ? 1 : 0, children: [card] }),
+      ...(after.length ? [renderReply(t, after, p, { ...o, first: true })] : []),
     ],
   })
 }
