@@ -13,7 +13,7 @@ import { isPrivateNote, needsAttention } from './prose'
 import { proseSpans, shellSpans } from './shell'
 import type { SpanKind } from './shell'
 import { THEME } from './theme'
-import { cellWidth, clipMiddle } from './width'
+import { cellWidth } from './width'
 
 type Table = Elements['terminal']
 
@@ -570,7 +570,7 @@ function blockRows(b: Block, m: number): number {
       return quoteRows(b.blocks, m)
     case 'table':
       // a table too wide even squeezed is the engine's Markdown, estimated as raw is
-      return tableColumns(b.header, b.rows, m) ? b.rows.length + 2 : wrappedLines([{ kind: 'text', text: b.raw }], m)
+      return tableRows(b.header, b.rows, m) ?? wrappedLines([{ kind: 'text', text: b.raw }], m)
     case 'callout': {
       // an alert with no body yet is its title alone
       if (b.alert && b.rows.length === 0) return 1
@@ -607,24 +607,30 @@ function tableColumns(header: Inline[][], rows: Inline[][][], m: number): number
   return widths
 }
 
-// a cell past its column's width: its text cut in the middle (styling goes,
-// the cell being plain text from there)
-function squeeze(inlines: Inline[], w: number): Inline[] {
-  return inlineWidth(inlines) <= w ? inlines : [{ kind: 'text', text: clipMiddle(inlineText(inlines), w) }]
+// rows the table draws at measure `m`: the header, its rule, then each row
+// as tall as its tallest cell once wrapped to its column; null where glass
+// does not draw it
+function tableRows(header: Inline[][], rows: Inline[][][], m: number): number | null {
+  const widths = tableColumns(header, rows, m)
+  if (!widths) return null
+  const tall = (cells: Inline[][]) => Math.max(1, ...widths.map((w, i) => wrappedLines(cells[i] ?? [], w)))
+  return tall(header) + 1 + rows.reduce((n, r) => n + tall(r), 0)
 }
 
 // row-separator table: bold header, one rule, two-cell gaps, no verticals;
 // numeric columns right-align unless the markdown says otherwise; a table
-// wider than the measure squeezes its widest columns, cells cut in the
-// middle, and falls back to the engine's renderer only when that is not
-// enough (a table three cells too wide jumped to the engine's boxes)
+// wider than the measure squeezes its widest columns and the cells past
+// their column wrap inside it, styling kept (they were cut in the middle,
+// so a sentence lost its middle words); it falls back to the engine's
+// renderer only when no squeeze is enough
 function renderTable(c: Ctx, header: Inline[][], align: (Align | null)[], rows: Inline[][][], raw: string): RenderElement {
   const { t, p } = c
   const cols = header.length
   const widths = tableColumns(header, rows, c.m)
   if (!widths) return t.Markdown({ text: raw.slice(0, MAX_TEXT) })
-  header = header.map((h, i) => squeeze(h, widths[i] ?? COL_MIN))
-  rows = rows.map(r => r.map((cell, i) => squeeze(cell, widths[i] ?? COL_MIN)))
+  // a squeezed table: each cell sits in a box its column wide and wraps
+  // there. A table that fits keeps one padded Text per cell, as before.
+  const wraps = tableWidths(header, rows).some((w, i) => w > (widths[i] ?? 0))
   // `42`, `-3`, `1.5k`, `$12`, `80%`, `12ms`; an empty or placeholder cell does not decide
   const numeric = (col: number) => {
     const cells = rows.map(r => inlineText(r[col] ?? []).trim()).filter(x => x !== '' && !PLACEHOLDER_RE.test(x))
@@ -638,6 +644,14 @@ function renderTable(c: Ctx, header: Inline[][], align: (Align | null)[], rows: 
     // the last column never pads to its right, nor to its left when empty
     const left = last && inlineWidth(inlines) === 0 ? 0 : a === 'right' ? pad : a === 'center' ? Math.floor(pad / 2) : 0
     const right = last ? 0 : pad - left
+    if (wraps) {
+      return t.Box({
+        width: widths[col] ?? 0,
+        flexShrink: 0,
+        ...(last ? {} : { marginRight: 2 }),
+        children: [t.Text({ wrap: 'wrap', ...(isHeader ? { weight: 'semibold' as const, color: p.bold } : {}), children: [' '.repeat(left), ...renderInlines(c, inlines)] })],
+      })
+    }
     return t.Text({
       ...(isHeader ? { weight: 'semibold' as const, color: p.bold } : {}),
       children: [' '.repeat(left), ...renderInlines(c, inlines), ' '.repeat(right) + (last ? '' : '  ')],

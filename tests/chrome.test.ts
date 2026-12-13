@@ -652,18 +652,21 @@ test('a table: a numeric column right-aligns when the separator names no side, a
   expect((wide as unknown as { type: string }).type).toBe('Markdown')
 })
 
-test('a table a little too wide squeezes its widest column, the cell cut in the middle', async () => {
+test('a table a little too wide squeezes its widest column, and the cell wraps inside it', async () => {
   const md = '| file | what changed | lines |\n|---|---|---|\n| hooks/chrome.ts | the band columns shrink on narrow terminals | 1000 |\n| hooks/render.ts | text splits at ten thousand | 614 |'
-  const rows = lines(tableOf(md, 60))
-  // the measure is 58; two cells kept free
-  for (const row of rows) expect(cellWidth(row)).toBeLessThanOrEqual(56)
-  expect(rows[2]).toContain('the band columns' + G.ellipsis)
-  expect(rows[2]).toContain('narrow terminals'.slice(-6))
-  expect(rows[2]!.endsWith('1000')).toBe(true)
-  // a quote counts the squeezed table as rows, not as the engine's fallback
+  const table = tableOf(md, 60)
+  // the measure is 58; two cells kept free: every row's column boxes and gaps fit 56
+  const boxRows = ((table as unknown as { props: { children: unknown[] } }).props.children as { type: string; props: { children?: { type: string; props: { width?: number; marginRight?: number } }[] } }[]).filter(r => r.type === 'Box')
+  expect(boxRows.length).toBe(3)
+  for (const row of boxRows) expect(row.props.children!.reduce((n, cell) => n + (cell.props.width ?? 0) + (cell.props.marginRight ?? 0), 0)).toBeLessThanOrEqual(56)
+  // nothing is cut: the long cell is whole
+  const drawn = lines(table).join(' ')
+  expect(drawn).toContain('the band columns shrink on narrow terminals')
+  expect(drawn).not.toContain(G.ellipsis)
+  // a quote counts the wrapped rows, not the engine's fallback
   const quoted = parseMarkdown(md.split('\n').map(l => '> ' + l).join('\n'))
   if (quoted[0]?.kind !== 'quote') throw new Error('expected a quote')
-  expect(quoteRows(quoted[0].blocks, 60)).toBe(4)
+  expect(quoteRows(quoted[0].blocks, 60)).toBe(5)
 })
 
 test('a shell fence paints with the prose keys: the same flag, string and operator colors', async () => {
