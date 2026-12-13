@@ -428,9 +428,12 @@ and reply blocks interleaved as the model made them, then the
   in call order, grouped by consecutive tool with a space between groups,
   `ok` green, `✗` in `err` for a failed call, hollow `meta` while running;
   past 16 calls the first 12 marks and `+N` in `faint`. A finished call is
-  a bar as tall as its time (0.26.0), so the line reads as the turn's
-  timeline: `▁` under 0.3s, then a step at 1s, 3s, 10s, 30s, a minute and
-  three minutes, `█` past that. Steps, not a ratio. Then two spaces
+  a dot as large as its time (0.26.1), so the line reads as the turn's
+  timeline: `∙` under a second, `•` under five, `●` past that, and `●` in
+  `warn` from 30 seconds, as the tree row's time is. A time not known is
+  `•`. All three sit on the midline, level with the `✗`. (0.26.0 drew
+  block bars, `▁` to `█`: live, the low ones read as underscores and
+  neighbours merged into one line, 2026-12-13.) Then two spaces
   and the summary: while live `Bash ×3 · Read ×2` and `· N failed` in
   `err`; once done `17 actions · 3 edits · 2 failed` in `meta`, every
   count kept, then the turn's time, its fresh tokens (input less cache
@@ -539,8 +542,12 @@ and reply blocks interleaved as the model made them, then the
   first 2 lines, a `… +N lines` count and the last line (0.26.0: a test
   or a build ends on its verdict, which the first three lines alone hid),
   or every line where the view draws the row whole
-  (`isExpanded`: ctrl+o, `--verbose`, an unfolded group, one glass opened
-  for a failure too; 0.19.1) (commands with evidence,
+  (`isExpanded`: ctrl+o, `--verbose`, a group `/expand` opened; 0.19.1.
+  A group glass opened on its own, for a failed call or a screenshot,
+  folds its bodies as any row does and only the failed call keeps its
+  whole error: `ls tests` printed 37 lines there, live 2026-12-13, 0.26.1.
+  Known limit: the fullscreen ctrl+o transcript draws no `ToolGroup`, so
+  those rows stay folded there until `/expand`) (commands with evidence,
   paths and URLs, error, warning and success words, numbers and durations,
   check and cross marks, git status codes; unpainted text in `meta`), each
   line clipped to one row (`truncate-end`, in ctrl+o too: the trunk is one
