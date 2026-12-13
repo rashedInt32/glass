@@ -31,7 +31,8 @@ export type Block =
 
 const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
 const TASK_RE = /^\[([ xX])\]\s+(.*)$/
-const HEADING_RE = /^(#{1,6})\s+(.*?)\s*#*\s*$/
+// a closing run of `#` needs a space before it: `## Why C#` keeps its `#`
+const HEADING_RE = /^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/
 const RULE_RE = /^\s*([-*_])(\s*\1){2,}\s*$/
 const TABLE_SEP_RE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 // the info string may carry attributes after the language: ```ts title=x
