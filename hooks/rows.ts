@@ -27,3 +27,20 @@ export function promptForRow(bound: Map<string, number>, rowId: string | undefin
   if (bound.size > ROWS_MAX) bound.delete(bound.keys().next().value!)
   return mine
 }
+
+// replies whose gutter-mark choice is remembered
+const MARKS_MAX = 256
+
+/**
+ * Whether the reply `text` draws gutter marks: the choice made at its first
+ * draw (`now`, from the prompt of the turn then running), kept for its
+ * redraws. One flag for every reply meant a resize or a /fold redrew old
+ * replies with the newest prompt's choice.
+ */
+export function marksFor(seen: Map<string, boolean>, text: string, now: boolean): boolean {
+  const kept = seen.get(text)
+  if (kept !== undefined) return kept
+  seen.set(text, now)
+  if (seen.size > MARKS_MAX) seen.delete(seen.keys().next().value!)
+  return now
+}

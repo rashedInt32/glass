@@ -15,7 +15,7 @@ import { writeIntent } from './prose'
 import { renderPlan, renderReply } from './render'
 import type { FileLink } from './render'
 import { StreamStore, flushShows, markerFor, tailFit, tailRows } from './stream'
-import { promptForRow } from './rows'
+import { marksFor, promptForRow } from './rows'
 import { typeset } from './typeset'
 import { CONVERTIBLE, hashOf, namedIn, pictureOf, pictureReadOrder, readPath, shotFromPng } from './shot'
 import type { Picture, Shot } from './shot'
@@ -504,6 +504,8 @@ export const register: Register = (on, options) => {
   // each group's one Read whose picture draws (0.8.0)
   const pictureReads = new Set<string>()
   const mem = pictureMemory()
+  // each reply's gutter-mark choice, by its text (hooks/rows.ts)
+  const replyMarks = new Map<string, boolean>()
   // each user row's prompt record, by the row's id (hooks/rows.ts)
   const rowPrompts = new Map<string, number>()
   // each turn's main-loop calls in order, and whether Claude wrote text
@@ -746,7 +748,8 @@ export const register: Register = (on, options) => {
     const draw = () => renderReply(t, parse(text), palette, {
       first: e.props.isFirstOfReply,
       columns: e.viewport?.columns ?? 80,
-      marks,
+      // the choice this reply was first drawn with, not the newest prompt's
+      marks: marksFor(replyMarks, text, marks),
       // a compaction summary (read-only flag, passed on untouched; typed from
       // 2.1.295 on, so read loosely for older type layouts)
       summary: (e.props as { isSummary?: unknown }).isSummary === true,
@@ -1016,7 +1019,6 @@ export const register: Register = (on, options) => {
 
   // ---- the turn's bookkeeping --------------------------------------------
   on('prompt.submit', async ($, e, next) => {
-    marks = !writeIntent(e.text)
     // a prompt names its pictures unless a machine wrote it: a task
     // notification or another agent's message does not; an origin the engine
     // cannot attest still counts, which only keeps a picture back
@@ -1037,6 +1039,9 @@ export const register: Register = (on, options) => {
     if ((e as { agentId?: string }).agentId) return next(e)
     live.turnId = e.turnId
     live.active = true
+    // the marks follow the prompt of the turn that runs, set here and not at
+    // submit: a prompt queued mid-turn flipped the reply still streaming
+    marks = !writeIntent(e.text)
     liveId = null
     // a path missing last turn may be there now
     for (const [path, file] of isFile) if (!file) isFile.delete(path)
