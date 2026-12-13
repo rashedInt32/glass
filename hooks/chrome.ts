@@ -269,6 +269,14 @@ function renderDotsLine(t: Table, p: Palette, v: TurnView, r: Pick<UserRow, 'fol
     summary.push(plural(v.done.tools, 'action'))
     if (v.done.edits > 0) summary.push(sep + plural(v.done.edits, 'edit'))
     if (v.done.failed > 0) summary.push(sep, t.Text({ color: p.err, children: [`${v.done.failed} failed`] }))
+    // the turn's totals, last, so a narrow row cuts them before the counts:
+    // its wall time, the tokens it added (input not read from cache, plus
+    // output) and what it cost. The record kept all three since 0.5.0 and
+    // nothing drew them.
+    const fresh = Math.max(0, v.done.inTokens - v.done.cacheTokens) + v.done.outTokens
+    if (v.done.durationMs >= 1000) summary.push(sep + fmtDuration(v.done.durationMs))
+    if (fresh > 0) summary.push(sep + fmtTokens(fresh) + ' tokens')
+    if (v.done.costUsd !== null && v.done.costUsd > 0) summary.push(sep + fmtCost(v.done.costUsd))
   } else {
     summary.push(toolCounts(v.calls))
     const failed = v.calls.filter(c => c.status === 'failed').length
