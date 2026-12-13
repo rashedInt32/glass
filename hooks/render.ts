@@ -13,7 +13,7 @@ import { isPrivateNote, needsAttention } from './prose'
 import { proseSpans, shellSpans } from './shell'
 import type { SpanKind } from './shell'
 import { THEME } from './theme'
-import { cellWidth } from './width'
+import { cellWidth, chopRows } from './width'
 
 type Table = Elements['terminal']
 
@@ -761,8 +761,9 @@ function wrappedLines(inlines: Inline[], width: number): number {
       } else if (w > width) {
         // a word wider than the line starts on a fresh line and is chopped
         if (col > 0) lines++
-        lines += Math.ceil(w / width) - 1
-        col = w % width || width
+        const chopped = chopRows(word, width)
+        lines += chopped.rows - 1
+        col = chopped.last
       } else {
         lines++
         col = w

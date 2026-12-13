@@ -131,6 +131,29 @@ export function cellWidth(s: string): number {
   return n
 }
 
+/**
+ * The rows a word wider than the line takes when it is chopped at `width`,
+ * and the cells on its last row. A two-cell glyph never splits, so at an odd
+ * width a row of them leaves a cell free: cells / width came up a row short.
+ */
+export function chopRows(s: string, width: number): { rows: number; last: number } {
+  const clean = s.replace(SGR, '')
+  const w = Math.max(1, Math.floor(width))
+  if (ASCII.test(clean)) return { rows: Math.max(1, Math.ceil(clean.length / w)), last: clean.length === 0 ? 0 : clean.length % w || w }
+  let rows = 1
+  let col = 0
+  const place = (g: number) => {
+    if (col > 0 && col + g > w) {
+      rows++
+      col = 0
+    }
+    col += g
+  }
+  if (segmenter) for (const { segment } of segmenter.segment(clean)) place(graphemeWidth(segment))
+  else for (const ch of clean) place(graphemeWidth(ch))
+  return { rows, last: col }
+}
+
 // HORIZONTAL ELLIPSIS, U+2026, as glyphs.ts has it (width.ts stays standalone)
 const ELLIPSIS = cp(0x2026)
 
