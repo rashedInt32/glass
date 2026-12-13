@@ -464,6 +464,14 @@ export const register: Register = (on, options) => {
   // rows of a group the engine unfolded: no ToolResult of their own, so the
   // ToolUse hook draws an Edit's or a Write's card under the row
   const grouped = new Set<string>()
+  // calls of a group glass unfolded on its own (a failed call, a screenshot):
+  // the engine then draws each of its rows as expanded, and a Bash body
+  // printed every line (`ls tests`, 37 lines, live 2026-12-13). These rows
+  // fold as any row does; the failed call keeps its whole error. A group the
+  // view expands (ctrl+o, --verbose) or /expand opens takes its calls back
+  // out. Known limit: the fullscreen ctrl+o transcript draws no ToolGroup,
+  // so these rows stay folded there until /expand.
+  const autoOpened = new Set<string>()
   // each group's one Read whose picture draws (0.8.0)
   const pictureReads = new Set<string>()
   const mem = pictureMemory()
@@ -492,6 +500,7 @@ export const register: Register = (on, options) => {
         callTurn.delete(c.id)
         callMs.delete(c.id)
         grouped.delete(c.id)
+        autoOpened.delete(c.id)
         pictureReads.delete(c.id)
       }
     }
@@ -823,7 +832,8 @@ export const register: Register = (on, options) => {
       if (body) return t.Box({ flexDirection: 'column', children: [row, body] })
     }
     if (e.props.tool !== 'Bash' || e.props.isRunning || e.props.output === undefined) return row
-    const body = bashBody(t, palette, e.props.output, e.props.isErrored, e.viewport?.columns ?? 80, e.props.isExpanded === true)
+    const whole = e.props.isExpanded === true && (e.props.isErrored || !autoOpened.has(id))
+    const body = bashBody(t, palette, e.props.output, e.props.isErrored, e.viewport?.columns ?? 80, whole)
     return body ? t.Box({ flexDirection: 'column', children: [row, body] }) : row
   })
 
@@ -858,6 +868,7 @@ export const register: Register = (on, options) => {
     if (chosen) pictureReads.add(chosen)
     if (e.props.isExpanded) {
       remember(grouped, e.props.calls)
+      forget(autoOpened, e.props.calls)
       if (fresh) $.ui.invalidate('ui.render')
       return next(e)
     }
@@ -883,6 +894,8 @@ export const register: Register = (on, options) => {
     }
     if (expandAllNow || failed || shot) {
       remember(grouped, e.props.calls)
+      if (expandAllNow) forget(autoOpened, e.props.calls)
+      else remember(autoOpened, e.props.calls)
       if (fresh) $.ui.invalidate('ui.render')
       return next({ ...e, props: { ...e.props, isExpanded: true } })
     }
@@ -1329,6 +1342,10 @@ function liveBox(t: Elements['terminal'], palette: Palette, text: string, column
 /** Keeps the tool_use_ids of an unfolded group's calls. */
 function remember(ids: Set<string>, calls: ReadonlyArray<{ tool_use_id?: string }>): void {
   for (const c of calls) if (typeof c.tool_use_id === 'string') ids.add(c.tool_use_id)
+}
+
+function forget(ids: Set<string>, calls: ReadonlyArray<{ tool_use_id?: string }>): void {
+  for (const c of calls) if (typeof c.tool_use_id === 'string') ids.delete(c.tool_use_id)
 }
 
 /**
