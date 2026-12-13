@@ -12,7 +12,7 @@ import { codeColor, highlightLine, langOf } from './highlight'
 import type { State } from './highlight'
 import { paintLine } from './output'
 import type { Palette } from './palette'
-import { measure } from './render'
+import { PROSE_MAX, measure } from './render'
 import { shellSpans } from './shell'
 import { shotBox } from './shot'
 import type { Shot } from './shot'
@@ -237,7 +237,8 @@ export function renderUserRow(t: Table, p: Palette, r: UserRow): RenderElement {
         }),
       ],
     }),
-    t.Box({ marginLeft: 2, width: m, children: [t.Text({ wrap: 'wrap', children: [safeText(r.text)] })] }),
+    // the prompt is prose: it stops at the reply's readable line
+    t.Box({ marginLeft: 2, width: Math.min(m, PROSE_MAX), children: [t.Text({ wrap: 'wrap', children: [safeText(r.text)] })] }),
   ]
   if (r.startedAt !== null) {
     rows.push(

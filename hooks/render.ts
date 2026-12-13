@@ -112,6 +112,13 @@ export function measure(columns: number): number {
   return Math.max(20, columns - 2)
 }
 
+// Prose stops at a readable line: on a wide terminal a paragraph ran the
+// whole window, 168 cells at 170 columns. Paragraphs, list text, Bottom line
+// rows and the prompt wrap here; a code card or a table still takes the
+// measure, since code wants its width. The plan card's own cap is the same.
+export const PROSE_MAX = 100
+const prose = (m: number) => Math.min(m, PROSE_MAX)
+
 // the words of a run of inlines: code spans and link targets left out, so a
 // `?` in `foo?.bar` or in a URL's query never marks the paragraph (0.4.22)
 function proseText(inlines: Inline[]): string {
@@ -284,9 +291,9 @@ function renderBlock(c: Ctx, b: Block): RenderElement {
       // Claude's own planning note, drawn italic in a quiet color so the
       // real answer stands out
       if (isPrivateNote(inlineText(b.inlines))) {
-        return t.Box({ width: m, children: [t.Text({ wrap: 'wrap', italic: true, color: p.private, children: cut(inlineText(b.inlines)) })] })
+        return t.Box({ width: prose(m), children: [t.Text({ wrap: 'wrap', italic: true, color: p.private, children: cut(inlineText(b.inlines)) })] })
       }
-      return t.Box({ width: m, children: [t.Text({ wrap: 'wrap', children: renderInlines(c, b.inlines) })] })
+      return t.Box({ width: prose(m), children: [t.Text({ wrap: 'wrap', children: renderInlines(c, b.inlines) })] })
     }
     case 'heading':
       return t.Text({
@@ -501,7 +508,7 @@ function renderList(c: Ctx, items: ListItem[]): RenderElement {
     t.Box({
       flexDirection: 'row',
       // nested items end at the measure like everything else
-      width: Math.max(10, m - indent[i]!),
+      width: Math.max(10, prose(m) - indent[i]!),
       marginLeft: indent[i],
       ...(air ? { marginTop: 1 } : {}),
       children: [
@@ -575,6 +582,7 @@ export function quoteRows(blocks: Block[], m: number): number {
 function blockRows(b: Block, m: number): number {
   switch (b.kind) {
     case 'paragraph':
+      return wrappedLines(b.inlines, prose(m))
     case 'heading':
       return wrappedLines(b.inlines, m)
     case 'code':
@@ -583,7 +591,7 @@ function blockRows(b: Block, m: number): number {
       const { indent, numWidth } = listLayout(b.items)
       return (taskProgress(b.items) ? 1 : 0) + b.items.reduce((n, it, i) => {
         const marker = itemMarker(it, numWidth[it.depth] ?? 0)
-        const width = Math.max(10, m - indent[i]!) - marker
+        const width = Math.max(10, prose(m) - indent[i]!) - marker
         const air = i > 0 && (b.items[i - 1]!.blocks?.length ?? 0) > 0 ? 1 : 0
         const under = (it.blocks ?? []).reduce((k, inner) => k + 1 + blockRows(inner, Math.max(10, m - indent[i]! - marker)), 0)
         return n + air + wrappedLines(it.inlines, width) + under
@@ -603,7 +611,7 @@ function blockRows(b: Block, m: number): number {
       if (b.alert && b.rows.length === 0) return 1
       const lead = calloutLead(b.tone, b.alert)
       const rowWidth = (r: CalloutRow) => lead + inlineWidth(r.inlines) + 1
-      const width = cardWidth(m, Math.max(0, ...b.rows.map(rowWidth)))
+      const width = cardWidth(prose(m), Math.max(0, ...b.rows.map(rowWidth)))
       const textWidth = width - lead - 1
       return 1 + Math.max(1, b.rows.reduce((n, r) => n + wrappedLines(r.inlines, textWidth), 0))
     }
@@ -784,7 +792,7 @@ function renderCallout(c: Ctx, title: string, rows: CalloutRow[], tone?: 'tip', 
   if (alert && rows.length === 0) return t.Text({ weight: 'semibold', color: bar, children: [title] })
   const lead = calloutLead(tone, alert)
   const rowWidth = (r: CalloutRow) => lead + inlineWidth(r.inlines) + 1
-  const width = cardWidth(c.m, Math.max(0, ...rows.map(rowWidth)))
+  const width = cardWidth(prose(c.m), Math.max(0, ...rows.map(rowWidth)))
   const textWidth = width - lead - 1
   const lines = rows.map(r => wrappedLines(r.inlines, textWidth))
   // each row's wrapped lines; the title is outside the card
