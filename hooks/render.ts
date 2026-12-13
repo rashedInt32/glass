@@ -572,7 +572,7 @@ function blockRows(b: Block, m: number): number {
       return quoteRows(b.blocks, m)
     case 'table':
       // a table too wide even squeezed is the engine's Markdown, estimated as raw is
-      return tableRows(b.header, b.rows, m) ?? wrappedLines([{ kind: 'text', text: b.raw }], m)
+      return tableRows(b.header, b.align, b.rows, m) ?? wrappedLines([{ kind: 'text', text: b.raw }], m)
     case 'callout': {
       // an alert with no body yet is its title alone
       if (b.alert && b.rows.length === 0) return 1
@@ -586,18 +586,51 @@ function blockRows(b: Block, m: number): number {
 }
 
 // each column's width: its widest cell, header included
-function tableWidths(header: Inline[][], rows: Inline[][][]): number[] {
+function tableWidths(header: Inline[][], rows: Inline[][][], trails: (number[] | null)[]): number[] {
   return Array.from({ length: header.length }, (_, col) =>
-    Math.max(1, inlineWidth(header[col] ?? []), ...rows.map(r => inlineWidth(r[col] ?? []))),
+    Math.max(1, inlineWidth(header[col] ?? []), ...rows.map((r, i) => inlineWidth(r[col] ?? []) + (trails[col]?.[i] ?? 0))),
   )
+}
+
+// `42`, `-3`, `1.5k`, `$12`, `80%`, `12ms`; an empty or placeholder cell does not decide
+function numericColumn(rows: Inline[][][], col: number): boolean {
+  const cells = rows.map(r => inlineText(r[col] ?? []).trim()).filter(x => x !== '' && !PLACEHOLDER_RE.test(x))
+  return cells.length > 0 && cells.every(x => NUMERIC_RE.test(x))
+}
+
+// a numeric cell: its whole part with any sign or currency mark, its
+// fraction with the point, its unit
+const DECIMAL_RE = /^(\D*\d[\d,]*)(\.\d+)?(\D.*)?$/
+// Per column, the cells to leave after each row's number so the decimal
+// points line up (`1.2`, `12.25` and `340` in one column); null where the
+// column is not numbers of one unit, or the markdown names its side. A
+// placeholder or an empty cell takes none: it sits at the right edge.
+function decimalTrails(align: (Align | null)[], rows: Inline[][][], cols: number): (number[] | null)[] {
+  return Array.from({ length: cols }, (_, col) => {
+    if (align[col] != null || !numericColumn(rows, col)) return null
+    let unit: string | null = null
+    let mixed = false
+    const fracs = rows.map(r => {
+      const x = inlineText(r[col] ?? []).trim()
+      if (x === '' || PLACEHOLDER_RE.test(x)) return -1
+      const m = DECIMAL_RE.exec(x)
+      const u = m?.[3] ?? ''
+      if (!m || (unit !== null && unit !== u)) mixed = true
+      unit = u
+      return (m?.[2] ?? '').length
+    })
+    const widest = Math.max(0, ...fracs)
+    if (mixed || fracs.every(f => f < 0 || f === widest)) return null
+    return fracs.map(f => (f < 0 ? 0 : widest - f))
+  })
 }
 
 // the column widths glass draws the table with at measure `m`, two cells
 // kept free: too wide, the widest column gives up a cell at a time down to
 // COL_MIN; null when even that does not fit. The quote bar asks the same
 // question renderTable does.
-function tableColumns(header: Inline[][], rows: Inline[][][], m: number): number[] | null {
-  const widths = tableWidths(header, rows)
+function tableColumns(header: Inline[][], align: (Align | null)[], rows: Inline[][][], m: number): number[] | null {
+  const widths = tableWidths(header, rows, decimalTrails(align, rows, header.length))
   const room = m - 2 - 2 * (header.length - 1)
   let over = widths.reduce((a, w) => a + w, 0) - room
   while (over > 0) {
@@ -612,15 +645,16 @@ function tableColumns(header: Inline[][], rows: Inline[][][], m: number): number
 // rows the table draws at measure `m`: the header, its rule, then each row
 // as tall as its tallest cell once wrapped to its column; null where glass
 // does not draw it
-function tableRows(header: Inline[][], rows: Inline[][][], m: number): number | null {
-  const widths = tableColumns(header, rows, m)
+function tableRows(header: Inline[][], align: (Align | null)[], rows: Inline[][][], m: number): number | null {
+  const widths = tableColumns(header, align, rows, m)
   if (!widths) return null
   const tall = (cells: Inline[][]) => Math.max(1, ...widths.map((w, i) => wrappedLines(cells[i] ?? [], w)))
   return tall(header) + 1 + rows.reduce((n, r) => n + tall(r), 0)
 }
 
 // row-separator table: bold header, one rule, two-cell gaps, no verticals;
-// numeric columns right-align unless the markdown says otherwise; a table
+// numeric columns right-align unless the markdown says otherwise, on the
+// decimal point when they share a unit (decimalTrails); a table
 // wider than the measure squeezes its widest columns and the cells past
 // their column wrap inside it, styling kept (they were cut in the middle,
 // so a sentence lost its middle words); it falls back to the engine's
@@ -628,24 +662,26 @@ function tableRows(header: Inline[][], rows: Inline[][][], m: number): number | 
 function renderTable(c: Ctx, header: Inline[][], align: (Align | null)[], rows: Inline[][][], raw: string): RenderElement {
   const { t, p } = c
   const cols = header.length
-  const widths = tableColumns(header, rows, c.m)
+  const widths = tableColumns(header, align, rows, c.m)
   if (!widths) return t.Markdown({ text: raw.slice(0, MAX_TEXT) })
+  const trails = decimalTrails(align, rows, cols)
   // a squeezed table: each cell sits in a box its column wide and wraps
   // there. A table that fits keeps one padded Text per cell, as before.
-  const wraps = tableWidths(header, rows).some((w, i) => w > (widths[i] ?? 0))
-  // `42`, `-3`, `1.5k`, `$12`, `80%`, `12ms`; an empty or placeholder cell does not decide
-  const numeric = (col: number) => {
-    const cells = rows.map(r => inlineText(r[col] ?? []).trim()).filter(x => x !== '' && !PLACEHOLDER_RE.test(x))
-    return cells.length > 0 && cells.every(x => NUMERIC_RE.test(x))
-  }
-  const cell = (inlines: Inline[], col: number, isHeader: boolean): RenderElement => {
-    const pad = Math.max(0, (widths[col] ?? 0) - inlineWidth(inlines))
-    const a: Align = align[col] ?? (numeric(col) ? 'right' : 'left')
+  const wraps = tableWidths(header, rows, trails).some((w, i) => w > (widths[i] ?? 0))
+  // worked out once per column, not once per cell
+  const sides: Align[] = Array.from({ length: cols }, (_, col) => align[col] ?? (numericColumn(rows, col) ? 'right' : 'left'))
+  // `row`: the body row's index, -1 for the header
+  const cell = (inlines: Inline[], col: number, row: number): RenderElement => {
+    const isHeader = row < 0
+    // the cells kept after a number, so its point sits under the others'
+    const trail = isHeader ? 0 : (trails[col]?.[row] ?? 0)
+    const pad = Math.max(0, (widths[col] ?? 0) - inlineWidth(inlines) - trail)
+    const a: Align = sides[col] ?? 'left'
     // the header sits where its column's cells do, so `Count` ends over its numbers
     const last = col === cols - 1
     // the last column never pads to its right, nor to its left when empty
     const left = last && inlineWidth(inlines) === 0 ? 0 : a === 'right' ? pad : a === 'center' ? Math.floor(pad / 2) : 0
-    const right = last ? 0 : pad - left
+    const right = last ? 0 : pad - left + trail
     if (wraps) {
       return t.Box({
         width: widths[col] ?? 0,
@@ -659,17 +695,17 @@ function renderTable(c: Ctx, header: Inline[][], align: (Align | null)[], rows: 
       children: [' '.repeat(left), ...renderInlines(c, inlines), ' '.repeat(right) + (last ? '' : '  ')],
     })
   }
-  const line = (cells: Inline[][], isHeader: boolean) =>
+  const line = (cells: Inline[][], row: number) =>
     t.Box({
       flexDirection: 'row',
-      children: Array.from({ length: cols }, (_, col) => cell(cells[col] ?? [], col, isHeader)),
+      children: Array.from({ length: cols }, (_, col) => cell(cells[col] ?? [], col, row)),
     })
   return t.Box({
     flexDirection: 'column',
     children: [
-      line(header, true),
+      line(header, -1),
       t.Text({ color: p.rule, children: [widths.map(w => G.rule.repeat(w)).join('  ')] }),
-      ...rows.map(r => line(r, false)),
+      ...rows.map((r, i) => line(r, i)),
     ],
   })
 }
