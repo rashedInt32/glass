@@ -44,3 +44,26 @@ export function marksFor(seen: Map<string, boolean>, text: string, now: boolean)
   if (seen.size > MARKS_MAX) seen.delete(seen.keys().next().value!)
   return now
 }
+
+// finished turns kept for their rows' redraws
+const TURNS_MAX = 64
+
+/**
+ * The turn a user row draws under its header: its calls and, once done, its
+ * record. `load` reads the `calls` and `turns` state, and a read inside a
+ * render hook subscribes the row: every tool call wrote `calls` twice and so
+ * redrew the user row of every turn kept. So the main screen, which draws no
+ * dots line in this row, never loads; and a finished turn loads once and is
+ * kept in `kept`, so its row stops subscribing.
+ */
+export async function turnForRow<T extends { done: unknown }>(turnId: string | null, fullscreen: boolean | undefined, kept: Map<string, T>, load: () => Promise<T>): Promise<T | null> {
+  if (!turnId || fullscreen === false) return null
+  const have = kept.get(turnId)
+  if (have) return have
+  const view = await load()
+  if (view.done) {
+    kept.set(turnId, view)
+    if (kept.size > TURNS_MAX) kept.delete(kept.keys().next().value!)
+  }
+  return view
+}

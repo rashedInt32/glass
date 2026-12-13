@@ -3,7 +3,7 @@ import type { Elements, EngineInterface, RenderElement, Register } from 'claude-
 
 import type { GlassAgent, GlassCall, GlassPrompt, GlassServerTool, GlassTurn } from '../types'
 import { MAX_PAINTED_LINES, cleanHint, renderHint, clockCells, fmtToolTime, isEditTool, toolText, setCwd, renderAgentLaunch, renderBand, renderBashResult, renderDiff, renderEventRow, renderGroupRow, renderMessageRow, renderNoOutput, renderServerToolRows, renderShot, renderSkillLoad, shotCells, renderToolError, renderToolOutput, renderTreeRow, renderTurnEnd, renderUserRow, toolLine } from './chrome'
-import type { ChangedFile, Hunk } from './chrome'
+import type { ChangedFile, Hunk, TurnView } from './chrome'
 import { G } from './glyphs'
 import { parseMarkdown } from './markdown'
 import type { Block } from './markdown'
@@ -15,7 +15,7 @@ import { writeIntent } from './prose'
 import { renderPlan, renderReply } from './render'
 import type { FileLink } from './render'
 import { StreamStore, flushShows, markerFor, tailFit, tailRows } from './stream'
-import { marksFor, promptForRow } from './rows'
+import { marksFor, promptForRow, turnForRow } from './rows'
 import { typeset } from './typeset'
 import { CONVERTIBLE, hashOf, namedIn, pictureOf, pictureReadOrder, readPath, shotFromPng } from './shot'
 import type { Picture, Shot } from './shot'
@@ -506,6 +506,8 @@ export const register: Register = (on, options) => {
   const mem = pictureMemory()
   // each reply's gutter-mark choice, by its text (hooks/rows.ts)
   const replyMarks = new Map<string, boolean>()
+  // finished turns, kept for their user rows' redraws (hooks/rows.ts)
+  const rowTurns = new Map<string, TurnView>()
   // each user row's prompt record, by the row's id (hooks/rows.ts)
   const rowPrompts = new Map<string, number>()
   // each turn's main-loop calls in order, and whether Claude wrote text
@@ -790,20 +792,16 @@ export const register: Register = (on, options) => {
     // the row's own prompt: two prompts with one text stay two rows (hooks/rows.ts)
     const known = promptForRow(rowPrompts, e.requestId, text, (await read($, prompts)) ?? [])
     const turnId = known?.turnId ?? null
-    let turn = null
-    if (turnId) {
-      const list = ((await read($, calls)) ?? {})[turnId] ?? []
-      const done = ((await read($, turns)) ?? []).find(h => h.turnId === turnId) ?? null
-      turn = {
-        turnId,
-        calls: list,
-        done,
-      }
-    }
     // main screen (0.23.0): the row draws once and never changes. A change
     // to it after it scrolled off reprints the whole turn under the copy in
-    // scrollback, so the dots line draws in the turn's last row instead
-    if (fullscreen === false) turn = null
+    // scrollback, so the dots line draws in the turn's last row instead, and
+    // this row reads no turn state. In fullscreen a finished turn is read
+    // once and kept, so its row stops redrawing on every call (hooks/rows.ts)
+    const turn = await turnForRow<TurnView>(turnId, fullscreen, rowTurns, async () => ({
+      turnId: turnId!,
+      calls: ((await read($, calls)) ?? {})[turnId!] ?? [],
+      done: ((await read($, turns)) ?? []).find(h => h.turnId === turnId) ?? null,
+    }))
     const answer = turn?.done?.answer ?? ''
     return renderUserRow(t, palette, {
       text,
@@ -1267,7 +1265,9 @@ export const register: Register = (on, options) => {
     // main screen (0.23.0): the turn's dots line, and always two rows, the
     // height of the spinner it replaces (renderTurnEnd)
     if (fullscreen === false) {
-      const view = mine ? { turnId: mine.turnId, calls: ((await read($, calls)) ?? {})[mine.turnId] ?? [], done: mine } : null
+      // a finished turn's calls are read once and kept, as the user row's are
+      const done = mine
+      const view = done ? await turnForRow<TurnView>(done.turnId, undefined, rowTurns, async () => ({ turnId: done.turnId, calls: ((await read($, calls)) ?? {})[done.turnId] ?? [], done })) : null
       const end = renderTurnEnd(t, palette, view)
       return tools.length === 0 ? end : t.Box({ flexDirection: 'column', children: [end, renderServerToolRows(t, palette, tools)] })
     }
