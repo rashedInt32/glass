@@ -1049,6 +1049,15 @@ export const register: Register = (on, options) => {
     const main = !e.agentId
     const id = e.tool_use_id ?? ''
     if (e.tool === 'Read') noteRead(mem, id, e)
+    // a hot reload mid-turn empties `live` while the atom still names the
+    // turn: without it the rest of the turn's calls reached no tree
+    if (main && !live.turnId) {
+      const kept = (await read($, liveTurn)) ?? null
+      if (kept) {
+        live.turnId = kept
+        live.active = true
+      }
+    }
     const turnId = live.turnId
     if (main) {
       live.tools += 1
