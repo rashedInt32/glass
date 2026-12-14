@@ -1,8 +1,22 @@
 # glass
 
-A desktop-app look for Claude Code's terminal transcript, as a mod.
+A desktop-app look for Claude Code's terminal transcript, as a mod. It
+draws code and diff cards, a tool tree with a time on every call, commands
+and paths in color, aligned tables and a card for the answer's bottom line,
+in 13 palettes.
 
 https://github.com/user-attachments/assets/365252bf-4b60-49c3-902b-b8e127592d28
+
+## Install
+
+```
+claude plugin marketplace add rashedInt32/glass
+claude plugin install glass@glass
+```
+
+Restart Claude Code, then pick a palette with `/config` under Glass. It
+needs Claude Code 2.1.331 or newer. [Setup notes](#setup-notes) cover older
+versions, light terminals and your own background color.
 
 ## Palettes
 
@@ -168,16 +182,11 @@ The same turn under each palette: pick one with `/config` under Glass.
 Every width is measured the way the engine measures cells, so emoji and
 CJK in tables stay aligned.
 
-## Install
+## Setup notes
 
-```
-claude plugin marketplace add rashedInt32/glass
-claude plugin install glass@glass
-```
-
-Claude Code 2.1.331 or newer. Claude Code 2.1.323 to 2.1.330 reads the
-version range in `plugin.json` and installs glass 0.21.1, the last release
-that fits it. Claude Code older than 2.1.323 does not read the range.
+Claude Code 2.1.323 to 2.1.330 reads the version range in `plugin.json`
+and installs glass 0.21.1, the last release that fits it. Claude Code older
+than 2.1.323 does not read the range.
 
 On Claude Code's main screen (tmux by default, or
 `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`), a reply streams into a live box
@@ -190,7 +199,7 @@ turn when a row that has scrolled off changes. On the fullscreen layout
 (`CLAUDE_CODE_NO_FLICKER=1`) a reply streams in place as usual and the dots
 line stays under `◉ Claude`.
 
-Restart Claude Code. Pick a palette with `/config` under Glass: `tidepool`
+The palettes under Glass in `/config` are `tidepool`
 (default), `tarnish`, `overprint`, `ironbow`, `lagoon`, `iris`, `tangerine` and `prism` (glass's own), `prism-light` and `tangerine-light` (glass's own, for a light terminal), `water` (Empryo's own proxysoul-water tokens), `crimson` (Empryo's crimson
 world, "the heart", from empryo.com's own CSS) or `codex`.
 Every palette but the two `-light` ones assumes a dark terminal. The light
