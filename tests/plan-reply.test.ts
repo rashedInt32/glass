@@ -40,6 +40,24 @@ test('no plan section: a heading that only starts with the word, one too deep, o
   expect(planSection(parseMarkdown('Plan: do the thing.\n\n1. A step.'))).toBeNull()
 })
 
+test('up to two words before Plan still make a plan: `## Task plan` drew plain before 0.26.5', async () => {
+  for (const h of ['## Task plan', '## The rollout plan', '# Implementation plan: Fix it', '## Task plan: Storybook CI', '## Plan - Ship it']) {
+    expect(planSection(parseMarkdown(h + '\n\n1. A step.'))).toEqual({ start: 0, end: 2 })
+  }
+  expect(planSection(parseMarkdown('## Why we changed the plan\n\n1. A step.'))).toBeNull()
+  expect(planSection(parseMarkdown('## Task plan for the week\n\n1. A step.'))).toBeNull()
+})
+
+test('a heading that only names the plan leaves no title: `## Plan` read `Plan · Plan` before 0.26.5', async () => {
+  const edge = (h: string) => {
+    const blocks = parseMarkdown(h + '\n\n1. One.\n2. Two.')
+    return text(renderReplyPlan(t, blocks, p, { first: true, columns: 90, marks: false }, planSection(blocks)!)).split(G.arcTR)[0]!.replace(/\n/g, '')
+  }
+  expect(edge('## Plan')).not.toContain(`Plan ${G.middot} Plan`)
+  expect(edge('## Task plan')).not.toContain('Task')
+  expect(edge('## Task plan: Storybook CI')).toContain(`Plan ${G.middot} Storybook CI ${G.middot} 2 steps`)
+})
+
 test('a plan reply draws the card: the title and the step count in the top edge, the plan inside', async () => {
   const blocks = parseMarkdown(PLAN)
   const out = text(renderReplyPlan(t, blocks, p, { first: true, columns: 90, marks: true }, planSection(blocks)!))

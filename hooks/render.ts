@@ -230,7 +230,10 @@ export function renderPlan(t: Table, blocks: Block[], p: Palette, o: PlanOptions
   const c: Ctx = { t, p, m: inner, ...(o.fileLink ? { link: o.fileLink } : {}) }
   const head = blocks.length > 1 && blocks[0]!.kind === 'heading' ? blocks[0]! : null
   const body = head ? blocks.slice(1) : blocks
-  const name = head && head.kind === 'heading' ? inlineText(head.inlines).replace(/^(?:implementation\s+)?plan\s*[:-]\s*/i, '').trim() : ''
+  // the title is what follows `Plan:`; a heading that is only a plan's name
+  // (`Plan`, `Task plan`) leaves none, since the edge already reads `Plan`.
+  // `## Plan` read `Plan · Plan · 2 steps` (0.26.5)
+  const name = head && head.kind === 'heading' ? inlineText(head.inlines).trim().replace(PLAN_NAME_RE, '').trim() : ''
   // a step is a numbered item at the top of a list; a plan with none counts
   // its task items. Both together counted a checklist of checks as more
   // steps: eight steps and five checks read `13 steps` (0.26.2)
@@ -290,10 +293,16 @@ export function renderPlan(t: Table, blocks: Block[], p: Palette, o: PlanOptions
 
 // A plan written in a reply, with no plan mode (0.26.2, owner's request:
 // "it doesn't get the border design"): a heading of level 1 or 2 that reads
-// `Plan`, `Plan: <title>` or `Implementation plan: <title>`, with at least
-// one block under it. The section runs to the next heading of its own level
-// or above, so `## Risks` after `## Plan` stays outside the card.
-const PLAN_HEAD_RE = /^(?:implementation\s+)?plan\s*(?:[:-]\s*\S.*)?$/i
+// `Plan` or `Plan: <title>`, with up to two words before `Plan` (`Task
+// plan`, `Implementation plan: <title>`; 0.26.5, `## Task plan` drew
+// plain), and at least one block under it. `Plan for the week` and
+// `Planning notes` are not plans. The section runs to the next heading of
+// its own level or above, so `## Risks` after `## Plan` stays outside the
+// card.
+const PLAN_WORDS = String.raw`(?:[\p{L}\p{N}][\p{L}\p{N}'’-]*\s+){0,2}plan`
+const PLAN_HEAD_RE = new RegExp(`^${PLAN_WORDS}\\s*(?:[:-]\\s*\\S.*)?$`, 'iu')
+// the plan's name at the start of its heading, up to its colon
+const PLAN_NAME_RE = new RegExp(`^${PLAN_WORDS}\\s*(?:[:-]\\s*|$)`, 'iu')
 export function planSection(blocks: Block[]): { start: number; end: number } | null {
   const start = blocks.findIndex(b => b.kind === 'heading' && b.level <= 2 && PLAN_HEAD_RE.test(inlineText(b.inlines).trim()))
   if (start < 0) return null

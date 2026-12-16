@@ -726,6 +726,12 @@ and reply blocks interleaved as the model made them, then the
   to the next heading of its own level or above; what stands before and
   after draws as a reply does. No file in the edge. A compaction summary
   keeps its plain form. `planSection` and `renderReplyPlan` in render.ts.
+- **(0.26.5)** Up to two words may stand before `Plan`: `## Task plan`,
+  `## Task plan: <title>`. `## Task plan` drew plain before. `Plan for the
+  week`, `Planning notes` and `Why we changed the plan` are still not plans.
+- **(0.26.5)** The title is what follows the colon. A heading that only
+  names the plan (`Plan`, `Task plan`) leaves no title, so the edge reads
+  `Plan · 3 steps`. A bare `## Plan` read `Plan · Plan · 3 steps`.
 - **(0.26.2)** A step is a numbered item at the top of a list; a plan with
   none counts its task items. (Both together read eight steps and five
   checks as `13 steps`.)

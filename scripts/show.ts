@@ -33,7 +33,7 @@ import { ESC, makePainter } from './paint'
 import type { Node } from './paint'
 type Mods = {
   chrome: Record<string, (...a: never[]) => unknown>
-  render: { renderReply: (...a: never[]) => Node; renderPlan?: (...a: never[]) => Node }
+  render: { renderReply: (...a: never[]) => Node; renderPlan?: (...a: never[]) => Node; planSection?: (b: unknown) => unknown; renderReplyPlan?: (...a: never[]) => Node }
   markdown: { parseMarkdown: (s: string) => unknown }
   palette: { PALETTES: Record<string, Record<string, string>> }
   glyphs: { G: Record<string, string> }
@@ -186,6 +186,26 @@ const QUOTE_AND_FENCES = [
   '```',
 ].join('\n')
 
+// 0.26.5: a reply whose plan heading has a word before `Plan`. Before, it
+// drew plain; a bare `## Plan` read `Plan · Plan` in the edge
+const REPLY_PLAN = [
+  '## Findings',
+  '',
+  'The flaky check times out on a cold cache.',
+  '',
+  '## Task plan',
+  '',
+  '1. Create `feature/ci-cache` from main.',
+  '2. Warm the cache in a setup step, then run the suite three times in a row.',
+  '3. Add a CI job that runs only when the changed paths match.',
+  '',
+  'Out of scope: the lint script.',
+  '',
+  '## Decisions for you',
+  '',
+  '- **One PR or two?** I would do one PR with a commit per step.',
+].join('\n')
+
 // 0.18.0: the prompt tip card under a Bottom line, so the two read apart
 const TIP = [
   '**Bottom line**',
@@ -213,6 +233,14 @@ function fixtures(m: Mods, paletteName = PALETTE): Record<string, () => Node | n
   return {
     reply: () => m.render.renderReply(...([t, m.markdown.parseMarkdown(REPLY), p, { first: true, columns, marks: true }] as never[])),
     lists: () => m.render.renderReply(...([t, m.markdown.parseMarkdown(LISTS), p, { first: true, columns, marks: false }] as never[])),
+    // register.ts's path: a plan section takes the card, else the plain reply
+    'reply-plan': () => {
+      const blocks = m.markdown.parseMarkdown(REPLY_PLAN)
+      const sec = m.render.planSection?.(blocks)
+      return sec && m.render.renderReplyPlan
+        ? m.render.renderReplyPlan(...([t, blocks, p, { first: true, columns, marks: false }, sec] as never[]))
+        : m.render.renderReply(...([t, blocks, p, { first: true, columns, marks: false }] as never[]))
+    },
     tip: () => m.render.renderReply(...([t, m.markdown.parseMarkdown(TIP), p, { first: true, columns, marks: false }] as never[])),
     'quote-fences': () => m.render.renderReply(...([t, m.markdown.parseMarkdown(QUOTE_AND_FENCES), p, { first: true, columns, marks: false }] as never[])),
     // a Bash body shown whole against one that folds (the count only on the second)

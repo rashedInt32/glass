@@ -4,6 +4,17 @@ What changed in each glass release, newest first. Releases before 0.26.0
 are in the git log: each one is a commit titled `<version>: <summary>`.
 `SPEC.md` holds the full contract.
 
+## 0.26.5 (2026-12-16)
+
+### Fixed
+
+- A plan heading with a word or two before `Plan` draws as the plan card.
+  `## Task plan` and `## Task plan: <title>` drew as a plain reply.
+  `Plan for the week` and `Planning notes` still draw plain.
+- A heading that only names the plan leaves no title in the card's top
+  edge. A bare `## Plan` read `Plan · Plan · 3 steps`; it now reads
+  `Plan · 3 steps`. The title is what follows the colon.
+
 ## 0.26.4 (2026-12-13)
 
 ### Fixed
