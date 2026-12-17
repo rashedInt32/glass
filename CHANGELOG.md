@@ -4,6 +4,18 @@ What changed in each glass release, newest first. Releases before 0.26.0
 are in the git log: each one is a commit titled `<version>: <summary>`.
 `SPEC.md` holds the full contract.
 
+## 0.26.6 (2026-12-17)
+
+### Fixed
+
+- A plan under a bold line draws as the plan card. A reply that wrote
+  `**Plan for #2966 (no code yet)**` over its steps drew plain, since only
+  a `#` or `##` heading opened the card. The next bold label, such as
+  `**One decision for you**`, closes it.
+- `Plan for <title>` names a plan, as a heading or a bold line. The card's
+  edge reads `Plan · <title> · N steps`. `Plan for the week` drew plain
+  in 0.26.5.
+
 ## 0.26.5 (2026-12-16)
 
 ### Fixed

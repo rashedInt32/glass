@@ -33,7 +33,7 @@ test('the section ends at the next heading of its own level or above', async () 
 
 test('no plan section: a heading that only starts with the word, one too deep, one with nothing under it, a paragraph', async () => {
   expect(planSection(parseMarkdown('# Planning notes\n\nSome text.'))).toBeNull()
-  expect(planSection(parseMarkdown('# Plan for the week\n\nSome text.'))).toBeNull()
+  expect(planSection(parseMarkdown('# Plans for the week\n\nSome text.'))).toBeNull()
   expect(planSection(parseMarkdown('### Plan\n\n1. A step.'))).toBeNull()
   expect(planSection(parseMarkdown('# Plan: Alone'))).toBeNull()
   expect(planSection(parseMarkdown('# Plan: First\n\n# Next\n\nText.'))).toBeNull()
@@ -45,7 +45,38 @@ test('up to two words before Plan still make a plan: `## Task plan` drew plain b
     expect(planSection(parseMarkdown(h + '\n\n1. A step.'))).toEqual({ start: 0, end: 2 })
   }
   expect(planSection(parseMarkdown('## Why we changed the plan\n\n1. A step.'))).toBeNull()
-  expect(planSection(parseMarkdown('## Task plan for the week\n\n1. A step.'))).toBeNull()
+})
+
+test('`Plan for <title>` is a plan: `**Plan for #2966 (no code yet)**` drew plain before 0.26.6', async () => {
+  for (const h of ['## Plan for #2966 (no code yet)', '## Task plan for the week', '## Plan — Ship it', '## Plan:']) {
+    expect(planSection(parseMarkdown(h + '\n\n1. A step.'))).toEqual({ start: 0, end: 2 })
+  }
+})
+
+// the reply that drew plain, as Claude wrote it in a Base session
+const BOLD = '**What Neil agreed with**\n- He split it.\n\n**Plan for #2966 (no code yet)**\n1. Create the branch.\n2. Add the helper.\n   - A nested note.\n\n**One decision for you**\nA job posted late shows the UTC date.\n\nThe full plan is in `notes/base-2966.md`.'
+
+test('a bold line that names the plan opens the card; the next bold label or heading ends it', async () => {
+  const blocks = parseMarkdown(BOLD)
+  expect(planSection(blocks)).toEqual({ start: 2, end: 4 })
+  for (const h of ['**Plan**', '**Plan:**', '**Plan**:', '**Task plan: Storybook CI**']) {
+    expect(planSection(parseMarkdown(h + '\n\n1. A step.\n\n## Risks\n\nNone.'))).toEqual({ start: 0, end: 2 })
+  }
+})
+
+test('no plan section: a bold plan word inside prose, a bold label that is not a plan', async () => {
+  expect(planSection(parseMarkdown('**Plan** is to ship it today.\n\n1. A step.'))).toBeNull()
+  expect(planSection(parseMarkdown('**Planning notes**\n\n1. A step.'))).toBeNull()
+  expect(planSection(parseMarkdown('**Why we changed the plan**\n\n1. A step.'))).toBeNull()
+})
+
+test('a bold plan line takes the edge: `Plan · #2966 (no code yet) · 2 steps`, the label gone from the body', async () => {
+  const blocks = parseMarkdown(BOLD)
+  const out = text(renderReplyPlan(t, blocks, p, { first: true, columns: 90, marks: false }, planSection(blocks)!))
+  const [edge, rest] = out.split(G.arcTR)
+  expect(edge!.replace(/\n/g, '')).toContain(`Plan ${G.middot} #2966 (no code yet) ${G.middot} 2 steps`)
+  expect(rest!.split(G.arcBL)[0]).not.toContain('Plan for')
+  expect(rest!.split(G.arcBR)[1]).toContain('One decision for you')
 })
 
 test('a heading that only names the plan leaves no title: `## Plan` read `Plan · Plan` before 0.26.5', async () => {

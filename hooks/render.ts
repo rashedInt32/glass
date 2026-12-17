@@ -228,12 +228,15 @@ export function renderPlan(t: Table, blocks: Block[], p: Palette, o: PlanOptions
   // inside the frame: a border and a padding cell each side
   const inner = width - 4
   const c: Ctx = { t, p, m: inner, ...(o.fileLink ? { link: o.fileLink } : {}) }
-  const head = blocks.length > 1 && blocks[0]!.kind === 'heading' ? blocks[0]! : null
-  const body = head ? blocks.slice(1) : blocks
-  // the title is what follows `Plan:`; a heading that is only a plan's name
-  // (`Plan`, `Task plan`) leaves none, since the edge already reads `Plan`.
-  // `## Plan` read `Plan · Plan · 2 steps` (0.26.5)
-  const name = head && head.kind === 'heading' ? inlineText(head.inlines).trim().replace(PLAN_NAME_RE, '').trim() : ''
+  // the opening heading, or a bold line that names the plan (0.26.6): a
+  // bold `**Context**` opening a plan file stays in the body
+  const first = blocks.length > 1 ? blocks[0]! : null
+  const headText = first?.kind === 'heading' ? inlineText(first.inlines).trim() : first ? boldPlanLine(first) : null
+  const body = headText !== null ? blocks.slice(1) : blocks
+  // the title is what follows `Plan:` or `Plan for`; a heading that is only
+  // a plan's name (`Plan`, `Task plan`) leaves none, since the edge already
+  // reads `Plan`. `## Plan` read `Plan · Plan · 2 steps` (0.26.5)
+  const name = headText ? headText.replace(PLAN_NAME_RE, '').trim() : ''
   // a step is a numbered item at the top of a list; a plan with none counts
   // its task items. Both together counted a checklist of checks as more
   // steps: eight steps and five checks read `13 steps` (0.26.2)
@@ -293,22 +296,44 @@ export function renderPlan(t: Table, blocks: Block[], p: Palette, o: PlanOptions
 
 // A plan written in a reply, with no plan mode (0.26.2, owner's request:
 // "it doesn't get the border design"): a heading of level 1 or 2 that reads
-// `Plan` or `Plan: <title>`, with up to two words before `Plan` (`Task
-// plan`, `Implementation plan: <title>`; 0.26.5, `## Task plan` drew
-// plain), and at least one block under it. `Plan for the week` and
-// `Planning notes` are not plans. The section runs to the next heading of
+// `Plan`, `Plan: <title>` or `Plan for <title>`, with up to two words before
+// `Plan` (`Task plan`, `Implementation plan: <title>`; 0.26.5, `## Task plan`
+// drew plain), and at least one block under it. `Planning notes` and `Why we
+// changed the plan` are not plans. The section runs to the next heading of
 // its own level or above, so `## Risks` after `## Plan` stays outside the
 // card.
+// A bold line alone reads the same way (0.26.6, `**Plan for #2966 (no code
+// yet)**` over a numbered list drew plain, and so did `Plan for`). Its
+// section runs to the next heading or the next bold label, the way a reader
+// sees `**One decision for you**` close it.
 const PLAN_WORDS = String.raw`(?:[\p{L}\p{N}][\p{L}\p{N}'’-]*\s+){0,2}plan`
-const PLAN_HEAD_RE = new RegExp(`^${PLAN_WORDS}\\s*(?:[:-]\\s*\\S.*)?$`, 'iu')
-// the plan's name at the start of its heading, up to its colon
-const PLAN_NAME_RE = new RegExp(`^${PLAN_WORDS}\\s*(?:[:-]\\s*|$)`, 'iu')
+const PLAN_DASH = '[:\\-–—]'
+const PLAN_HEAD_RE = new RegExp(`^${PLAN_WORDS}(?:\\s*${PLAN_DASH}\\s*\\S.*|\\s+for\\s+\\S.*|\\s*:)?$`, 'iu')
+// the plan's name at the start of its heading, up to its colon or `for`
+const PLAN_NAME_RE = new RegExp(`^${PLAN_WORDS}(?:\\s*${PLAN_DASH}\\s*|\\s+for\\s+|\\s*$)`, 'iu')
+// a paragraph that opens on a bold line, the rest on the lines below:
+// `**One decision for you**\nA job posted…`. Its bold text, and whether the
+// line stands alone; null for any other block
+function boldLabel(b: Block): { text: string; alone: boolean } | null {
+  if (b.kind !== 'paragraph' || b.inlines[0]?.kind !== 'bold') return null
+  const rest = inlineText(b.inlines.slice(1))
+  if (!/^[ \t]*:?[ \t]*(?:\n|$)/.test(rest)) return null
+  return { text: inlineText(b.inlines[0].children).trim(), alone: rest.trim() === '' || rest.trim() === ':' }
+}
+// a paragraph that is only a bold line naming the plan: `**Plan**`,
+// `**Plan:**`, `**Plan for #2966**`. Its text, or null
+function boldPlanLine(b: Block): string | null {
+  const l = boldLabel(b)
+  return l?.alone && PLAN_HEAD_RE.test(l.text) ? l.text : null
+}
 export function planSection(blocks: Block[]): { start: number; end: number } | null {
-  const start = blocks.findIndex(b => b.kind === 'heading' && b.level <= 2 && PLAN_HEAD_RE.test(inlineText(b.inlines).trim()))
+  const start = blocks.findIndex(b => (b.kind === 'heading' && b.level <= 2 && PLAN_HEAD_RE.test(inlineText(b.inlines).trim())) || boldPlanLine(b) !== null)
   if (start < 0) return null
   const head = blocks[start]!
-  const level = head.kind === 'heading' ? head.level : 1
-  const next = blocks.findIndex((b, i) => i > start && b.kind === 'heading' && b.level <= level)
+  const ends = head.kind === 'heading'
+    ? (b: Block) => b.kind === 'heading' && b.level <= head.level
+    : (b: Block) => b.kind === 'heading' || b.kind === 'callout' || boldLabel(b) !== null
+  const next = blocks.findIndex((b, i) => i > start && ends(b))
   const end = next < 0 ? blocks.length : next
   return end - start > 1 ? { start, end } : null
 }

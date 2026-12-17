@@ -206,6 +206,26 @@ const REPLY_PLAN = [
   '- **One PR or two?** I would do one PR with a commit per step.',
 ].join('\n')
 
+// 0.26.6: a plan under a bold line, not a heading, as Claude wrote it in a
+// Base reply; the next bold label closes the card
+const REPLY_PLAN_BOLD = [
+  '**What Neil agreed with**',
+  '- He split your Monday reply into two issues.',
+  '',
+  '**Plan for #2966 (no code yet)**',
+  '1. Create branch `feature/cms-dates-any-time-zone` from the latest develop.',
+  '2. Add one helper that reads `YYYY-MM-DD` from the start of the date string and formats it in UTC.',
+  '3. Check every caller:',
+  '   - Blog cards and the blog post page are affected.',
+  '   - The job closing date is formatted in the visitor’s own time zone. I need a real payload to check it.',
+  '4. Run /rv and /base-review, then open a PR `patch(dates): …` with "Refs #2966".',
+  '',
+  '**One decision for you**',
+  'A job posted between 23:00 and 24:00 UTC in summer would show the UTC date.',
+  '',
+  'The full plan is in `notes/base-2966.md`.',
+].join('\n')
+
 // 0.18.0: the prompt tip card under a Bottom line, so the two read apart
 const TIP = [
   '**Bottom line**',
@@ -236,6 +256,13 @@ function fixtures(m: Mods, paletteName = PALETTE): Record<string, () => Node | n
     // register.ts's path: a plan section takes the card, else the plain reply
     'reply-plan': () => {
       const blocks = m.markdown.parseMarkdown(REPLY_PLAN)
+      const sec = m.render.planSection?.(blocks)
+      return sec && m.render.renderReplyPlan
+        ? m.render.renderReplyPlan(...([t, blocks, p, { first: true, columns, marks: false }, sec] as never[]))
+        : m.render.renderReply(...([t, blocks, p, { first: true, columns, marks: false }] as never[]))
+    },
+    'reply-plan-bold': () => {
+      const blocks = m.markdown.parseMarkdown(REPLY_PLAN_BOLD)
       const sec = m.render.planSection?.(blocks)
       return sec && m.render.renderReplyPlan
         ? m.render.renderReplyPlan(...([t, blocks, p, { first: true, columns, marks: false }, sec] as never[]))
