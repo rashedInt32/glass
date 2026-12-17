@@ -33,7 +33,7 @@ import { ESC, makePainter } from './paint'
 import type { Node } from './paint'
 type Mods = {
   chrome: Record<string, (...a: never[]) => unknown>
-  render: { renderReply: (...a: never[]) => Node; renderPlan?: (...a: never[]) => Node; planSection?: (b: unknown) => unknown; renderReplyPlan?: (...a: never[]) => Node }
+  render: { renderReply: (...a: never[]) => Node; renderPlan?: (...a: never[]) => Node; planSection?: (b: unknown) => unknown; planSections?: (b: unknown) => unknown[]; renderReplyPlan?: (...a: never[]) => Node }
   markdown: { parseMarkdown: (s: string) => unknown }
   palette: { PALETTES: Record<string, Record<string, string>> }
   glyphs: { G: Record<string, string> }
@@ -206,24 +206,41 @@ const REPLY_PLAN = [
   '- **One PR or two?** I would do one PR with a commit per step.',
 ].join('\n')
 
-// 0.26.6: a plan under a bold line, not a heading, as Claude wrote it in a
-// Base reply; the next bold label closes the card
+// 0.26.6: a plan under a bold line, not a heading, shaped like a reply
+// that drew plain; the next bold label closes the card
 const REPLY_PLAN_BOLD = [
-  '**What Neil agreed with**',
-  '- He split your Monday reply into two issues.',
+  '**What the reviewer agreed with**',
+  '- They split the ticket into two issues.',
   '',
-  '**Plan for #2966 (no code yet)**',
-  '1. Create branch `feature/cms-dates-any-time-zone` from the latest develop.',
+  '**Plan for #123 (no code yet)**',
+  '1. Create branch `fix/dates-any-time-zone` from the latest develop.',
   '2. Add one helper that reads `YYYY-MM-DD` from the start of the date string and formats it in UTC.',
   '3. Check every caller:',
   '   - Blog cards and the blog post page are affected.',
   '   - The job closing date is formatted in the visitor’s own time zone. I need a real payload to check it.',
-  '4. Run /rv and /base-review, then open a PR `patch(dates): …` with "Refs #2966".',
+  '4. Run the review, then open a PR `fix(dates): …` with "Refs #123".',
   '',
   '**One decision for you**',
   'A job posted between 23:00 and 24:00 UTC in summer would show the UTC date.',
   '',
-  'The full plan is in `notes/base-2966.md`.',
+  'The full plan is in `notes/123.md`.',
+].join('\n')
+
+// 0.26.7: two plans in one reply, a card each, prose between and after
+const REPLY_PLANS = [
+  '## #123 fix plan',
+  '',
+  '1. Read the date as the CMS wrote it.',
+  '2. Format it in UTC.',
+  '',
+  '## #123 test plan',
+  '',
+  '1. Switch the time zone in each test.',
+  '2. Check the switch took effect first.',
+  '',
+  '## Before any code',
+  '',
+  'One question for you.',
 ].join('\n')
 
 // 0.18.0: the prompt tip card under a Bottom line, so the two read apart
@@ -250,24 +267,22 @@ function fixtures(m: Mods, paletteName = PALETTE): Record<string, () => Node | n
   const p = m.palette.PALETTES[paletteName] ?? m.palette.PALETTES.tidepool!
   const c = m.chrome as unknown as Record<string, (...a: unknown[]) => Node>
   const columns = COLUMNS
+  // a reply with its plan cards: every section from 0.26.7, the first one
+  // before that
+  const replyPlan = (src: string) => {
+    const blocks = m.markdown.parseMarkdown(src)
+    const o = { first: true, columns, marks: false }
+    const secs = m.render.planSections ? m.render.planSections(blocks) : [m.render.planSection?.(blocks)].filter(Boolean)
+    if (!secs.length || !m.render.renderReplyPlan) return m.render.renderReply(...([t, blocks, p, o] as never[]))
+    return m.render.renderReplyPlan(...([t, blocks, p, o, m.render.planSections ? secs : secs[0]] as never[]))
+  }
   return {
     reply: () => m.render.renderReply(...([t, m.markdown.parseMarkdown(REPLY), p, { first: true, columns, marks: true }] as never[])),
     lists: () => m.render.renderReply(...([t, m.markdown.parseMarkdown(LISTS), p, { first: true, columns, marks: false }] as never[])),
     // register.ts's path: a plan section takes the card, else the plain reply
-    'reply-plan': () => {
-      const blocks = m.markdown.parseMarkdown(REPLY_PLAN)
-      const sec = m.render.planSection?.(blocks)
-      return sec && m.render.renderReplyPlan
-        ? m.render.renderReplyPlan(...([t, blocks, p, { first: true, columns, marks: false }, sec] as never[]))
-        : m.render.renderReply(...([t, blocks, p, { first: true, columns, marks: false }] as never[]))
-    },
-    'reply-plan-bold': () => {
-      const blocks = m.markdown.parseMarkdown(REPLY_PLAN_BOLD)
-      const sec = m.render.planSection?.(blocks)
-      return sec && m.render.renderReplyPlan
-        ? m.render.renderReplyPlan(...([t, blocks, p, { first: true, columns, marks: false }, sec] as never[]))
-        : m.render.renderReply(...([t, blocks, p, { first: true, columns, marks: false }] as never[]))
-    },
+    'reply-plan': () => replyPlan(REPLY_PLAN),
+    'reply-plan-bold': () => replyPlan(REPLY_PLAN_BOLD),
+    'reply-plans': () => replyPlan(REPLY_PLANS),
     tip: () => m.render.renderReply(...([t, m.markdown.parseMarkdown(TIP), p, { first: true, columns, marks: false }] as never[])),
     'quote-fences': () => m.render.renderReply(...([t, m.markdown.parseMarkdown(QUOTE_AND_FENCES), p, { first: true, columns, marks: false }] as never[])),
     // a Bash body shown whole against one that folds (the count only on the second)

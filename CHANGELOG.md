@@ -4,12 +4,28 @@ What changed in each glass release, newest first. Releases before 0.26.0
 are in the git log: each one is a commit titled `<version>: <summary>`.
 `SPEC.md` holds the full contract.
 
+## 0.26.7 (2026-12-17)
+
+### Fixed
+
+- One rule now decides what names a plan, in place of a list of
+  wordings. `plan` is the head noun: up to two words before it, and after
+  it a title, an aside or a clause such as `if you say go`.
+  `Plan (waiting for your go)`, `#123 fix plan`, `Plan, waiting on your
+  go` and `Release plan if you say go` drew plain and now take the card.
+  `What the fix plan covers` and `How I plan to work` stay plain. Checked
+  against 98 plan-like labels from real replies: 28 drew a card, 50 now.
+- A reply with two plans draws two cards. `## #123 fix plan` then
+  `## #123 test plan` carded only the first.
+- The card's title keeps an issue number (`Plan · #123 fix plan`) and
+  drops the brackets of an aside (`Plan · waiting for your go`).
+
 ## 0.26.6 (2026-12-17)
 
 ### Fixed
 
 - A plan under a bold line draws as the plan card. A reply that wrote
-  `**Plan for #2966 (no code yet)**` over its steps drew plain, since only
+  `**Plan for #123 (no code yet)**` over its steps drew plain, since only
   a `#` or `##` heading opened the card. The next bold label, such as
   `**One decision for you**`, closes it.
 - `Plan for <title>` names a plan, as a heading or a bold line. The card's

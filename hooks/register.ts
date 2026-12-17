@@ -13,7 +13,7 @@ import { groundHex, grounded } from './theme'
 import { installTheme } from './install'
 import { choicesFor, clear, gather, parseArgs, planFrom, reportText, rootsFor } from './storage'
 import { writeIntent } from './prose'
-import { planSection, renderPlan, renderReply, renderReplyPlan } from './render'
+import { planSections, renderPlan, renderReply, renderReplyPlan } from './render'
 import type { FileLink } from './render'
 import { StreamStore, flushShows, markerFor, tailFit, tailRows } from './stream'
 import { marksFor, promptForRow, turnForRow } from './rows'
@@ -728,9 +728,9 @@ export const register: Register = (on, options) => {
     // a compaction summary (read-only flag, passed on untouched; typed from
     // 2.1.295 on, so read loosely for older type layouts)
     const summary = (e.props as { isSummary?: unknown }).isSummary === true
-    // a plan written in the reply takes the plan card (0.26.2); a summary
-    // that quotes one does not
-    const plan = summary ? null : planSection(blocks)
+    // each plan written in the reply takes the plan card (0.26.2, every
+    // one from 0.26.7); a summary that quotes one does not
+    const plans = summary ? [] : planSections(blocks)
     const draw = () => {
       const o = {
         first: e.props.isFirstOfReply,
@@ -740,7 +740,7 @@ export const register: Register = (on, options) => {
         summary,
         ...(links ? { fileLink: linkFrom(missed) } : {}),
       }
-      return plan ? renderReplyPlan(t, blocks, palette, o, plan) : renderReply(t, blocks, palette, o)
+      return plans.length ? renderReplyPlan(t, blocks, palette, o, plans) : renderReply(t, blocks, palette, o)
     }
     let reply = draw()
     if (missed.size > 0 && (await statFiles($, missed))) reply = draw()

@@ -725,18 +725,38 @@ and reply blocks interleaved as the model made them, then the
   <title>`, with at least one block under it. The card holds that section,
   to the next heading of its own level or above; what stands before and
   after draws as a reply does. No file in the edge. A compaction summary
-  keeps its plain form. `planSection` and `renderReplyPlan` in render.ts.
+  keeps its plain form. `planSections` and `renderReplyPlan` in render.ts.
 - **(0.26.5)** Up to two words may stand before `Plan`: `## Task plan`,
   `## Task plan: <title>`. `## Task plan` drew plain before. `Planning
   notes` and `Why we changed the plan` are still not plans.
 - **(0.26.6)** `Plan for <title>` is a plan too, and a dash may be `–` or
-  `—`. The title is what follows `for`: `Plan for #2966` reads
-  `Plan · #2966`. `Plan for the week` drew plain in 0.26.5.
+  `—`. The title is what follows `for`: `Plan for #123` reads
+  `Plan · #123`. `Plan for the week` drew plain in 0.26.5.
 - **(0.26.6)** A bold line alone takes the heading's place:
-  `**Plan for #2966 (no code yet)**` over a numbered list drew plain. Its
+  `**Plan for #123 (no code yet)**` over a numbered list drew plain. Its
   section runs to the next heading, callout or bold label
   (`**One decision for you**`, alone or over its text). A bold line that
   opens a plan file stays in the card's body unless it names the plan.
+- **(0.26.7)** One rule names a plan, checked against 98 plan-like labels
+  from the owner's own replies: `plan` is the head noun, with up to two
+  words before it (an issue tag counts, a preposition does not) and after
+  it nothing, a colon, a title after a colon or dash, an aside in brackets
+  or after a comma, or a clause opening `for`, `once`, `if`, `until`,
+  `when`, `before`, `after`, `and`, `to` or `of`. A label opening on a
+  question word talks about a plan. Cards: `Plan (waiting for your go)`,
+  `#123 fix plan`, `Release plan if you say go`, `The plan, as tasks:`.
+  Plain: `What the fix plan covers`, `Changes the plan needs`, `How I plan
+  to work`, `Plan checks`, `Planning notes`. 28 of the 98 drew a card in
+  0.26.6, 50 now.
+- **(0.26.7)** The title (`planTitle`): a bare name leaves none (`Revised
+  plan`), unless it holds a number (`#123 fix plan`, `Part 1 plan`). A
+  title after a colon, dash or `for` stands alone. An aside on a bare
+  `Plan` loses its comma or brackets: `Plan (waiting for your go)` reads
+  `Plan · waiting for your go`. Any other label stays whole.
+- **(0.26.7)** Every plan section in a reply takes its own card, prose
+  between them drawn as a reply. `## #123 fix plan` then `## #123 test
+  plan` carded only the first. A plan head with nothing under it is
+  skipped and the search goes on.
 - **(0.26.5)** The title is what follows the colon. A heading that only
   names the plan (`Plan`, `Task plan`) leaves no title, so the edge reads
   `Plan · 3 steps`. A bare `## Plan` read `Plan · Plan · 3 steps`.

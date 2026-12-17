@@ -233,10 +233,7 @@ export function renderPlan(t: Table, blocks: Block[], p: Palette, o: PlanOptions
   const first = blocks.length > 1 ? blocks[0]! : null
   const headText = first?.kind === 'heading' ? inlineText(first.inlines).trim() : first ? boldPlanLine(first) : null
   const body = headText !== null ? blocks.slice(1) : blocks
-  // the title is what follows `Plan:` or `Plan for`; a heading that is only
-  // a plan's name (`Plan`, `Task plan`) leaves none, since the edge already
-  // reads `Plan`. `## Plan` read `Plan · Plan · 2 steps` (0.26.5)
-  const name = headText ? headText.replace(PLAN_NAME_RE, '').trim() : ''
+  const name = headText ? planTitle(headText) : ''
   // a step is a numbered item at the top of a list; a plan with none counts
   // its task items. Both together counted a checklist of checks as more
   // steps: eight steps and five checks read `13 steps` (0.26.2)
@@ -295,22 +292,48 @@ export function renderPlan(t: Table, blocks: Block[], p: Palette, o: PlanOptions
 }
 
 // A plan written in a reply, with no plan mode (0.26.2, owner's request:
-// "it doesn't get the border design"): a heading of level 1 or 2 that reads
-// `Plan`, `Plan: <title>` or `Plan for <title>`, with up to two words before
-// `Plan` (`Task plan`, `Implementation plan: <title>`; 0.26.5, `## Task plan`
-// drew plain), and at least one block under it. `Planning notes` and `Why we
-// changed the plan` are not plans. The section runs to the next heading of
-// its own level or above, so `## Risks` after `## Plan` stays outside the
-// card.
-// A bold line alone reads the same way (0.26.6, `**Plan for #2966 (no code
-// yet)**` over a numbered list drew plain, and so did `Plan for`). Its
-// section runs to the next heading or the next bold label, the way a reader
-// sees `**One decision for you**` close it.
-const PLAN_WORDS = String.raw`(?:[\p{L}\p{N}][\p{L}\p{N}'’-]*\s+){0,2}plan`
-const PLAN_DASH = '[:\\-–—]'
-const PLAN_HEAD_RE = new RegExp(`^${PLAN_WORDS}(?:\\s*${PLAN_DASH}\\s*\\S.*|\\s+for\\s+\\S.*|\\s*:)?$`, 'iu')
-// the plan's name at the start of its heading, up to its colon or `for`
-const PLAN_NAME_RE = new RegExp(`^${PLAN_WORDS}(?:\\s*${PLAN_DASH}\\s*|\\s+for\\s+|\\s*$)`, 'iu')
+// "it doesn't get the border design"): a heading of level 1 or 2, or a bold
+// line alone (0.26.6), that names a plan, with at least one block under it.
+// A heading's section runs to the next heading of its own level or above,
+// so `## Risks` after `## Plan` stays outside the card; a bold line's runs
+// to the next heading, callout or bold label, the way a reader sees
+// `**One decision for you**` close it.
+// Naming a plan (0.26.7, after 98 labels from the owner's own replies: one
+// wording at a time kept missing, `Plan (waiting for your go)`, `#123 fix
+// plan`): `plan` is the label's head noun, with up to two words before it
+// and nothing after it but a title, an aside or a clause on when it runs.
+// `What changed in the plan`, `Changes the plan needs`, `How I plan to
+// work`, `Planning notes` and `Plan checks` talk about a plan; they are not
+// one.
+// a word before `plan`, an issue tag counts (`#123 fix plan`); a
+// preposition does not (`Changes to plan`)
+const PLAN_WORD = String.raw`(?!(?:in|on|to|from|of|since|beyond|about|into|versus|vs)\s)[#\p{L}\p{N}][\p{L}\p{N}'’#-]*`
+// a question opens a talk about the plan: `What the fix plan covers`
+const PLAN_LEAD = String.raw`(?!(?:what|how|why|which|when|where|who)\b)(?:${PLAN_WORD}\s+){0,2}plan`
+// after `plan`: nothing or a colon, a title after a colon or dash, an aside
+// in brackets or after a comma, or a clause (`for <title>`, `if you say go`)
+const PLAN_TAIL = String.raw`(?:\s*:?|\s*[:–—-]\s*\S.*|\s*[,(].*|\s+(?:for|once|if|until|when|before|after|and|to|of)\s+\S.*)`
+const PLAN_HEAD_RE = new RegExp(`^${PLAN_LEAD}${PLAN_TAIL}$`, 'iu')
+const PLAN_LEAD_RE = new RegExp(`^${PLAN_LEAD}`, 'iu')
+// The card's title from the plan's label. The edge already reads `Plan`, so
+// a label that only names the plan (`Plan`, `Task plan`) leaves none; `##
+// Plan` read `Plan · Plan · 2 steps` (0.26.5). A name with a number keeps
+// it (`#123 fix plan`, `Part 1 plan`). A title after a colon, dash
+// or `for` stands alone; an aside on a bare `Plan` loses its comma or
+// brackets; any other label stays whole (`Release plan if you say go`).
+// A plan file's own heading (`# Fix the double submit`) is the title as is.
+export function planTitle(label: string): string {
+  const s = label.trim().replace(/\s*:$/, '')
+  const lead = PLAN_HEAD_RE.test(s) ? PLAN_LEAD_RE.exec(s) : null
+  if (!lead) return s
+  const rest = s.slice(lead[0].length)
+  if (!rest.trim()) return /\p{N}/u.test(s) ? s : ''
+  const sep = /^\s*(?:[:–—-]|for\s)\s*/iu.exec(rest)
+  if (sep) return rest.slice(sep[0].length).trim()
+  if (!/^(?:(?:the|a|my|our|this)\s+)?plan$/iu.test(lead[0])) return s
+  const aside = rest.replace(/^\s*,?\s*/, '').trim()
+  return /^\([^()]*\)$/.test(aside) ? aside.slice(1, -1).trim() : aside
+}
 // a paragraph that opens on a bold line, the rest on the lines below:
 // `**One decision for you**\nA job posted…`. Its bold text, and whether the
 // line stands alone; null for any other block
@@ -321,37 +344,51 @@ function boldLabel(b: Block): { text: string; alone: boolean } | null {
   return { text: inlineText(b.inlines[0].children).trim(), alone: rest.trim() === '' || rest.trim() === ':' }
 }
 // a paragraph that is only a bold line naming the plan: `**Plan**`,
-// `**Plan:**`, `**Plan for #2966**`. Its text, or null
+// `**Plan:**`, `**Plan for #123**`. Its text, or null
 function boldPlanLine(b: Block): string | null {
   const l = boldLabel(b)
   return l?.alone && PLAN_HEAD_RE.test(l.text) ? l.text : null
 }
+// Every plan section in a reply, in order (0.26.7: a reply with `## #123
+// fix plan` then `## #123 test plan` carded only the first). A plan head
+// with nothing under it is skipped, and the search goes on past it.
+export function planSections(blocks: Block[]): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = []
+  for (let i = 0; i < blocks.length; i++) {
+    const head = blocks[i]!
+    if (!((head.kind === 'heading' && head.level <= 2 && PLAN_HEAD_RE.test(inlineText(head.inlines).trim())) || boldPlanLine(head) !== null)) continue
+    const ends = head.kind === 'heading'
+      ? (b: Block) => b.kind === 'heading' && b.level <= head.level
+      : (b: Block) => b.kind === 'heading' || b.kind === 'callout' || boldLabel(b) !== null
+    const next = blocks.findIndex((b, j) => j > i && ends(b))
+    const end = next < 0 ? blocks.length : next
+    if (end - i > 1) {
+      out.push({ start: i, end })
+      i = end - 1
+    }
+  }
+  return out
+}
+// the first plan section, or null
 export function planSection(blocks: Block[]): { start: number; end: number } | null {
-  const start = blocks.findIndex(b => (b.kind === 'heading' && b.level <= 2 && PLAN_HEAD_RE.test(inlineText(b.inlines).trim())) || boldPlanLine(b) !== null)
-  if (start < 0) return null
-  const head = blocks[start]!
-  const ends = head.kind === 'heading'
-    ? (b: Block) => b.kind === 'heading' && b.level <= head.level
-    : (b: Block) => b.kind === 'heading' || b.kind === 'callout' || boldLabel(b) !== null
-  const next = blocks.findIndex((b, i) => i > start && ends(b))
-  const end = next < 0 ? blocks.length : next
-  return end - start > 1 ? { start, end } : null
+  return planSections(blocks)[0] ?? null
 }
 
-// The reply around its plan: what stands before it as a reply draws, the
-// plan as the card ExitPlanMode's result gets, then the rest.
-export function renderReplyPlan(t: Table, blocks: Block[], p: Palette, o: RenderOptions, sec: { start: number; end: number }): RenderElement {
-  const before = blocks.slice(0, sec.start)
-  const after = blocks.slice(sec.end)
-  const card = renderPlan(t, blocks.slice(sec.start, sec.end), p, { columns: o.columns, ...(o.fileLink ? { fileLink: o.fileLink } : {}) })
-  return t.Box({
-    flexDirection: 'column',
-    children: [
-      ...(before.length ? [renderReply(t, before, p, { ...o, summary: false })] : []),
-      t.Box({ flexDirection: 'column', marginTop: before.length || o.first ? 1 : 0, children: [card] }),
-      ...(after.length ? [renderReply(t, after, p, { ...o, first: true })] : []),
-    ],
-  })
+// The reply around its plans: what stands between them draws as a reply
+// does, each plan as the card ExitPlanMode's result gets.
+export function renderReplyPlan(t: Table, blocks: Block[], p: Palette, o: RenderOptions, secs: { start: number; end: number }[]): RenderElement {
+  const children: RenderElement[] = []
+  let at = 0
+  for (const sec of secs) {
+    const before = blocks.slice(at, sec.start)
+    if (before.length) children.push(renderReply(t, before, p, { ...o, first: at === 0 ? o.first : true, summary: false }))
+    const card = renderPlan(t, blocks.slice(sec.start, sec.end), p, { columns: o.columns, ...(o.fileLink ? { fileLink: o.fileLink } : {}) })
+    children.push(t.Box({ flexDirection: 'column', marginTop: before.length || at > 0 || o.first ? 1 : 0, children: [card] }))
+    at = sec.end
+  }
+  const after = blocks.slice(at)
+  if (after.length) children.push(renderReply(t, after, p, { ...o, first: true }))
+  return t.Box({ flexDirection: 'column', children })
 }
 
 function renderBlock(c: Ctx, b: Block): RenderElement {

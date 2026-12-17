@@ -96,8 +96,9 @@ The same turn under each palette: pick one with `/config` under Glass.
   `╭─ Plan · Alpha in hex colours · 4 steps ───╮`: its title and step count
   in the top border, the plan's file at the right, the plan drawn as a
   reply is. A plan Claude writes in a reply under a `# Plan: <title>`
-  or `## Task plan` heading, or a bold `**Plan for <title>**` line, gets
-  the same card, with no plan mode.
+  or `## Task plan` heading, or a bold `**Plan (waiting for your go)**`
+  line, gets the same card, with no plan mode. A label that talks about a
+  plan (`What changed in the plan`) stays plain.
 - **Pictures inline.** A screenshot an MCP tool returns (chrome-devtools
   `take_screenshot`, a Figma screenshot) draws on the trunk under its row,
   so you see what Claude saw; so does an image file Claude reads, one per
