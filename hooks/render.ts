@@ -307,17 +307,17 @@ export function renderPlan(t: Table, blocks: Block[], p: Palette, o: PlanOptions
 // one.
 // a word before `plan`, an issue tag counts (`#123 fix plan`); a
 // preposition does not (`Changes to plan`)
-const PLAN_WORD = String.raw`(?!(?:in|on|to|from|of|since|beyond|about|into|versus|vs)\s)[#\p{L}\p{N}][\p{L}\p{N}'’#-]*`
+const PLAN_WORD = String.raw`(?!(?:in|on|to|from|of|since|beyond|about|into|versus|vs)\s)[#\p{L}\p{N}][\p{L}\p{N}'\u2019#-]*`
 // a question opens a talk about the plan: `What the fix plan covers`
 const PLAN_LEAD = String.raw`(?!(?:what|how|why|which|when|where|who)\b)(?:${PLAN_WORD}\s+){0,2}plan`
 // after `plan`: nothing or a colon, a title after a colon or dash, an aside
 // in brackets or after a comma, or a clause (`for <title>`, `if you say go`)
-const PLAN_TAIL = String.raw`(?:\s*:?|\s*[:–—-]\s*\S.*|\s*[,(].*|\s+(?:for|once|if|until|when|before|after|and|to|of)\s+\S.*)`
+const PLAN_TAIL = String.raw`(?:\s*:?|\s*[:\u2013\u2014-]\s*\S.*|\s*[,(].*|\s+(?:for|once|if|until|when|before|after|and|to|of)\s+\S.*)`
 const PLAN_HEAD_RE = new RegExp(`^${PLAN_LEAD}${PLAN_TAIL}$`, 'iu')
 const PLAN_LEAD_RE = new RegExp(`^${PLAN_LEAD}`, 'iu')
 // The card's title from the plan's label. The edge already reads `Plan`, so
 // a label that only names the plan (`Plan`, `Task plan`) leaves none; `##
-// Plan` read `Plan · Plan · 2 steps` (0.26.5). A name with a number keeps
+// Plan` showed the word `Plan` twice (0.26.5). A name with a number keeps
 // it (`#123 fix plan`, `Part 1 plan`). A title after a colon, dash
 // or `for` stands alone; an aside on a bare `Plan` loses its comma or
 // brackets; any other label stays whole (`Release plan if you say go`).
@@ -328,14 +328,14 @@ export function planTitle(label: string): string {
   if (!lead) return s
   const rest = s.slice(lead[0].length)
   if (!rest.trim()) return /\p{N}/u.test(s) ? s : ''
-  const sep = /^\s*(?:[:–—-]|for\s)\s*/iu.exec(rest)
+  const sep = /^\s*(?:[:\u2013\u2014-]|for\s)\s*/iu.exec(rest)
   if (sep) return rest.slice(sep[0].length).trim()
   if (!/^(?:(?:the|a|my|our|this)\s+)?plan$/iu.test(lead[0])) return s
   const aside = rest.replace(/^\s*,?\s*/, '').trim()
   return /^\([^()]*\)$/.test(aside) ? aside.slice(1, -1).trim() : aside
 }
 // a paragraph that opens on a bold line, the rest on the lines below:
-// `**One decision for you**\nA job posted…`. Its bold text, and whether the
+// `**One decision for you**\nA job posted...`. Its bold text, and whether the
 // line stands alone; null for any other block
 function boldLabel(b: Block): { text: string; alone: boolean } | null {
   if (b.kind !== 'paragraph' || b.inlines[0]?.kind !== 'bold') return null
