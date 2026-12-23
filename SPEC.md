@@ -95,7 +95,44 @@ docs/shots/        (0.10.0) one demo turn per palette, 100 columns on the owner'
   tables on 2.1.346 (each pair x4: Bengali, Thai, halfwidth, Tamil all 8;
   Devanagari ka+u 4, a virama conjunct 8). Before, glass counted
   "আমি বাংলায় গান গাই" 12 cells against the engine's 18 (Rex draws 17), so
-  a table column after Indic text drifted.
+  a table column after Indic text drifted. **(0.26.8)** A hidden character
+  counts the cells of its code. Engine 2.1.353 draws a character nobody can
+  see as `<U+200B>`, in a mod's Text too; the ruler counted it nothing, so a
+  table cell `p` ZWSP `q` ruled 3 cells under the 10 drawn and every column
+  after it shifted (live, 2.1.354, glass against vanilla). The ruler now
+  measures the text as drawn: each marked character spelled out, eight
+  cells, nine past U+FFFF. The set and the cases left alone were read off
+  2.1.354's own output, about 160 samples, each a row of
+  `tests/hidden-chars.test.ts`. Marked: the C1 controls, the soft hyphen,
+  the zero-width and bidi formats, the Hangul fillers, the variation
+  selectors, the BOM and the tag block. Left alone: a joiner after a letter
+  or mark of a script that shapes with it, the non-joiner also before one
+  when a letter, mark or digit comes first (both joiners in Arabic, Syriac,
+  the Indic scripts, Tibetan, Myanmar and Khmer; ZWJ alone in Tifinagh;
+  ZWNJ alone in N'Ko and Mongolian); a zero-width space that breaks the
+  words of Khmer, Thai, Lao or Myanmar (a run of up to three between their
+  letters, before a space or at a line's end); in an emoji, the ZWJ between
+  pictographs, a selector after a pictograph or its skin tone, a keycap's
+  VS16 and the tags of the England, Scotland and Wales flags; a Mongolian
+  selector after a Mongolian letter and a Khmer inherent vowel after a
+  Khmer one. One known difference: the engine leaves the selector of a math
+  variant (U+2268 U+FE00), glass counts it, the rule unknown. A cut walks
+  whole grapheme clusters where a code may be drawn (`cutUnits`) and
+  measures its halves joined at the ellipsis (`headBefore`, `joinCut`), and
+  a diff line's pieces are measured in their row: a selector or a joiner
+  measured apart from its base is a code, so a cut stopped inside every
+  keycap and ZWJ emoji and a diff line with an emoji wrapped early (found
+  in review before release; with the display off all four cuts match
+  0.26.7 on 200,000 random strings). No call says whether the engine
+  marks, so `showsHidden` reads what switches it at `session.start`, all
+  measured: on from 2.1.353; `CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS=1` forces
+  it on over everything; `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`,
+  `DISABLE_TELEMETRY` or `DO_NOT_TRACK` set to anything, a `0` too, turns
+  it off. `=0` on the switch and the third-party providers are the
+  changelog's word. Known limits: the first session after an account's flag
+  cache is emptied draws no codes while glass counts them, until a restart;
+  whether the engine reads a code's neighbours across two Text nodes is
+  unmeasured, and glass measures each node alone.
 - Loader rules learned live: a helper that takes `$` is a function declared
   at the top of the module, never a closure inside `register`; a streaming
   event's hook is `async function*`; a `Box` with a `hover` style carries a

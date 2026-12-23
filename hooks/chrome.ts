@@ -17,7 +17,7 @@ import { shellSpans } from './shell'
 import { shotBox } from './shot'
 import type { Shot } from './shot'
 import { THEME } from './theme'
-import { cellWidth, clipPath } from './width'
+import { cellWidth, clipPath, cutUnits, headBefore, mayCode } from './width'
 
 type Table = Elements['terminal']
 type Press = (e: UiPressArgument) => void
@@ -80,12 +80,7 @@ export function clip(s: string, n: number): string {
   if (cellWidth(s) <= n) return s
   // no room: nothing, not a lone ellipsis a cell past the edge
   if (n <= 0) return ''
-  let out = ''
-  for (const ch of s) {
-    if (cellWidth(out + ch) > n - 1) break
-    out += ch
-  }
-  return out + G.ellipsis
+  return headBefore(s, G.ellipsis, n) + G.ellipsis
 }
 
 // pad or cut to exactly `n` cells
@@ -742,13 +737,20 @@ function chunk(pieces: ReadonlyArray<{ text: string; color?: string }>, w: numbe
   let used = 0
   for (const piece of pieces) {
     let buf = ''
-    for (const ch of piece.text) {
-      const cw = cellWidth(ch)
+    // where the engine may draw a hidden character as its code, what a
+    // piece takes depends on what stands before it (0.26.8): measured alone
+    // a selector or a joiner was eight cells, and a line that fit its card
+    // wrapped early
+    const coded = mayCode(piece.text)
+    for (const ch of cutUnits(piece.text)) {
+      let cw = coded ? cellWidth(buf + ch) - cellWidth(buf) : cellWidth(ch)
       if (used + cw > w && used > 0) {
         if (buf) rows[rows.length - 1]!.push({ ...piece, text: buf })
         rows.push([])
         buf = ''
         used = 0
+        // it opens a row now: what stood before it stays on the row above
+        if (coded) cw = cellWidth(ch)
       }
       buf += ch
       used += cw

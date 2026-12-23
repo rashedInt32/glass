@@ -20,6 +20,7 @@ import { marksFor, promptForRow, turnForRow } from './rows'
 import { typeset } from './typeset'
 import { CONVERTIBLE, hashOf, namedIn, pictureOf, pictureReadOrder, readPath, shotFromPng } from './shot'
 import type { Picture, Shot } from './shot'
+import { setHiddenShown, showsHidden } from './width'
 
 // The turns this session, newest last. A user row finds its own turn in
 // here: a `read` while a render hook runs subscribes that row, so every
@@ -624,6 +625,24 @@ export const register: Register = (on, options) => {
     }
     setCwd(sessionDir)
     inVsCode = (await $.env.get('TERM_PROGRAM').catch(() => undefined)) === 'vscode'
+    // engine 2.1.353 draws a hidden character as its code, in a mod's Text
+    // too; nothing says whether it does, so the ruler reads what switches it
+    // (width.ts, showsHidden)
+    const [engine, show, ...quiet] = await Promise.all([
+      $.session
+        .version()
+        .then(v => v.version)
+        .catch(() => undefined),
+      $.env.get('CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS').catch(() => undefined),
+      $.env.get('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC').catch(() => undefined),
+      $.env.get('DISABLE_TELEMETRY').catch(() => undefined),
+      $.env.get('DO_NOT_TRACK').catch(() => undefined),
+      $.env.get('CLAUDE_CODE_USE_BEDROCK').catch(() => undefined),
+      $.env.get('CLAUDE_CODE_USE_VERTEX').catch(() => undefined),
+      $.env.get('CLAUDE_CODE_USE_FOUNDRY').catch(() => undefined),
+    ])
+    // the first three switch it off set to anything, the rest name a provider
+    setHiddenShown(showsHidden(engine, show, quiet.slice(0, 3), quiet.slice(3)))
     inRepo = (await $.vcs.detect({ path: '.' }).catch(() => null)) !== null
     try {
       commands = new Set((await $.command.list()).map(c => c.name))

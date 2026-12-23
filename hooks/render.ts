@@ -13,7 +13,7 @@ import { isPrivateNote, needsAttention } from './prose'
 import { proseSpans, shellSpans } from './shell'
 import type { SpanKind } from './shell'
 import { THEME } from './theme'
-import { cellWidth, chopRows } from './width'
+import { cellWidth, chopRows, headBefore } from './width'
 
 type Table = Elements['terminal']
 
@@ -208,12 +208,7 @@ function gapAbove(prev: Block | undefined, b: Block): number {
 function clipEnd(s: string, n: number): string {
   if (cellWidth(s) <= n) return s
   if (n <= 1) return ''
-  let out = ''
-  for (const ch of s) {
-    if (cellWidth(out + ch) > n - 1) break
-    out += ch
-  }
-  return out + G.ellipsis
+  return headBefore(s, G.ellipsis, n) + G.ellipsis
 }
 
 // The plan Claude wrote in plan mode, once approved, as a card (0.25.0,

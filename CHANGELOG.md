@@ -4,6 +4,23 @@ What changed in each glass release, newest first. Releases before 0.26.0
 are in the git log: each one is a commit titled `<version>: <summary>`.
 `SPEC.md` holds the full contract.
 
+## 0.26.8 (2026-12-23)
+
+### Fixed
+
+- A table keeps its columns when a cell holds a hidden character. Claude
+  Code 2.1.353 draws a character nobody can see, such as a zero-width
+  space, as its code (`<U+200B>`), inside glass's rows too. Glass still
+  counted it as nothing, so that column ruled too narrow and every column
+  after it shifted. The ruler now counts the code where the engine draws
+  one, and leaves a joiner, selector or word break alone where the engine
+  does: in an emoji, in Arabic, Syriac, Indic, Tibetan, Myanmar, Khmer,
+  Thai and Lao text, after a Mongolian letter. Checked against about 160
+  samples of what 2.1.354 drew. Cuts and diff cards follow the same ruler,
+  so an emoji near a cut stays whole. With
+  `CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS=0`, telemetry or nonessential
+  traffic off, or an engine before 2.1.353, nothing changes.
+
 ## 0.26.7 (2026-12-17)
 
 ### Fixed

@@ -112,6 +112,208 @@ function graphemeWidth(g: string): number {
   return n
 }
 
+// Hidden characters (0.26.8). Engine 2.1.353 draws a character nobody can
+// see as its code, `<U+200B>`, in a mod's Text too, so the ruler measures
+// the text as it is drawn: each such character spelled out. Before, a table
+// cell `p` ZWSP `q` counted 2 cells against the 10 drawn, and every column
+// after it shifted. The set and the cases left alone were read off
+// 2.1.354's own output (2026-12-23, vanilla hidden Rex panes with
+// CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS=1, about 160 samples, each one a row
+// of tests/hidden-chars.test.ts):
+//  - marked: the C1 controls, the soft hyphen, the grapheme joiner, the
+//    zero-width and bidi formats, the Hangul fillers, the variation
+//    selectors, the BOM, the interlinear marks and the tag block (HIDDEN).
+//    A no-break, em or ideographic space is not, nor a private-use glyph,
+//    an unassigned code point or an Arabic number sign.
+//  - a joiner is left alone after a letter or mark of a script that shapes
+//    with it; the non-joiner also before one, when a letter, mark or digit
+//    comes first (`a` ZWNJ beh). The two keep a list each: both stay in Arabic,
+//    Syriac, the Indic scripts, Tibetan, Myanmar and Khmer; ZWJ alone in
+//    Tifinagh; ZWNJ alone in N'Ko and Mongolian. After Latin, Cyrillic,
+//    Greek, Hebrew, Thai, Lao, Thaana, Han, Hangul, a digit of any script,
+//    a space or another joiner it is marked.
+//  - a zero-width space is left where Khmer, Thai, Lao and Myanmar break
+//    their words with it: a run of up to three after a letter of those
+//    scripts and before another, a space or the end of the line, or at the
+//    start of a word of theirs
+//  - in an emoji: ZWJ between two pictographs (not after a VS15), a VS15
+//    or VS16 after a pictograph or its skin tone, a VS16 between a keycap's
+//    base and its cap, the tags of
+//    the three flags Unicode recommends (England, Scotland, Wales). A
+//    selector after a digit, a letter, Han or a plain symbol (`+`, an
+//    arrow, a euro sign) is marked, and so are any other flag's tags.
+//  - a Mongolian selector is left after a Mongolian letter, a Khmer
+//    inherent vowel after a Khmer one
+// One case is known to differ: the engine leaves a selector in a math
+// variant (U+2268 U+FE00) and glass counts it, the rule behind it unknown
+// (`=` U+FE00 and `0` U+FE00 are marked).
+const HIDDEN =
+  /[\u0080-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\u{1107f}\u{13430}-\u{1343f}\u{16fe4}\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/u
+const HIDDEN_EACH = new RegExp(HIDDEN.source, 'gu')
+const ZWSP = 0x200b
+const ZWNJ = 0x200c
+const VS15 = 0xfe0e
+const WORD = /^[\p{L}\p{M}]$/u
+const WORD_OR_DIGIT = /^[\p{L}\p{M}\p{N}]$/u
+const ANY_MARK = /^\p{M}$/u
+// the scripts both joiners shape: by Script_Extensions, so a mark the
+// script shares (an Arabic fatha) counts as its own
+const BOTH_JOIN =
+  '\\p{scx=Arab}\\p{scx=Syrc}\\p{scx=Deva}\\p{scx=Beng}\\p{scx=Guru}\\p{scx=Gujr}\\p{scx=Orya}\\p{scx=Taml}\\p{scx=Telu}\\p{scx=Knda}\\p{scx=Mlym}\\p{scx=Sinh}\\p{scx=Tibt}\\p{scx=Mymr}\\p{scx=Khmr}'
+const JOINED = new RegExp(`^[${BOTH_JOIN}\\p{scx=Tfng}]$`, 'u')
+const PARTED = new RegExp(`^[${BOTH_JOIN}\\p{scx=Nkoo}\\p{scx=Mong}]$`, 'u')
+// the scripts that break their words with a zero-width space
+const SPACED = /^[\p{sc=Khmr}\p{sc=Thai}\p{sc=Laoo}\p{sc=Mymr}]$/u
+const PICTO = /^\p{Extended_Pictographic}$/u
+// what may sit between a pictograph and the ZWJ after it: a skin tone, a VS16
+const PICTO_END = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f]$/u
+// what a text or emoji selector may follow: a pictograph, or its skin tone
+const VS_BASE = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}]$/u
+const KEYCAP_BASE = /^[#*0-9]$/
+const MONGOLIAN = /^\p{sc=Mong}$/u
+const KHMER = /^\p{sc=Khmr}$/u
+// the black flag and the tags that spell gbeng, gbsct or gbwls, then the end tag
+const TAG_FLAG = /^\u{1f3f4}\u{e0067}\u{e0062}(?:\u{e0065}\u{e006e}\u{e0067}|\u{e0073}\u{e0063}\u{e0074}|\u{e0077}\u{e006c}\u{e0073})\u{e007f}(?![\u{e0020}-\u{e007f}])/u
+const isTag = (c: number | undefined) => c !== undefined && c >= 0xe0020 && c <= 0xe007f
+
+let hiddenShown = false
+
+/**
+ * Whether the engine draws a hidden character as its code; `showsHidden`
+ * answers it and register tells the ruler at `session.start`. Off, the
+ * ruler measures as it did before 0.26.8.
+ */
+export function setHiddenShown(on: boolean): void {
+  hiddenShown = on
+}
+
+const truthy = (v: string | undefined): boolean | undefined => {
+  const s = (v ?? '').trim().toLowerCase()
+  if (s === '1' || s === 'true' || s === 'yes' || s === 'on') return true
+  if (s === '0' || s === 'false' || s === 'no' || s === 'off') return false
+  return undefined
+}
+
+/**
+ * Does this session's engine draw hidden characters as codes? There is no
+ * call to ask it, so the answer is read off what switches it (measured on
+ * 2.1.354, 2026-12-23, but for the two the changelog names): on from
+ * 2.1.353; `show`, CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS, forces it either
+ * way (`1` measured over the keys below, `0` the changelog's); off when a
+ * `quiet` key is set to anything, a `0` too
+ * (CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_TELEMETRY,
+ * DO_NOT_TRACK); off on a third-party provider (`provider`, the
+ * CLAUDE_CODE_USE_ keys, the changelog's). An engine whose version can't be
+ * read is taken for a current one.
+ */
+export function showsHidden(
+  version: string | undefined,
+  show: string | undefined,
+  quiet: ReadonlyArray<string | undefined>,
+  provider: ReadonlyArray<string | undefined> = [],
+): boolean {
+  const v = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '')
+  if (v) {
+    const [major, minor, patch] = [Number(v[1]), Number(v[2]), Number(v[3])]
+    if (major < 2 || (major === 2 && (minor < 1 || (minor === 1 && patch < 353)))) return false
+  }
+  return truthy(show) ?? !(quiet.some(q => q !== undefined && q !== '') || provider.some(q => truthy(q) === true))
+}
+
+// the code point that ends at `i`, as a string ('' at the start)
+function before(s: string, i: number): string {
+  if (i <= 0) return ''
+  const low = s.charCodeAt(i - 1)
+  if (low >= 0xdc00 && low <= 0xdfff && i >= 2) {
+    const high = s.charCodeAt(i - 2)
+    if (high >= 0xd800 && high <= 0xdbff) return s.slice(i - 2, i)
+  }
+  return s.charAt(i - 1)
+}
+
+// the code point that starts at `i`, as a string ('' at the end)
+function at(s: string, i: number): string {
+  const c = s.codePointAt(i)
+  return c === undefined ? '' : cp(c)
+}
+
+const isBreak = (ch: string) => ch === ' ' || ch === '\t' || ch === '\n' || ch === cp(0xa0)
+// a letter of a script that breaks its words with a zero-width space
+const isSpacedBase = (ch: string) => ch !== '' && SPACED.test(ch) && !ANY_MARK.test(ch)
+
+// is the zero-width space at `i` one a Khmer, Thai, Lao or Myanmar word break?
+function spaceLeft(s: string, i: number): boolean {
+  let a = i
+  while (a > 0 && s.charCodeAt(a - 1) === ZWSP) a--
+  let b = i + 1
+  while (s.charCodeAt(b) === ZWSP) b++
+  if (b - a > 3) return false
+  const next = at(s, b)
+  let j = a
+  let prev = before(s, j)
+  // at the start of a word: one of theirs has to follow
+  if (prev === '' || isBreak(prev)) return isSpacedBase(next)
+  // back over the letter's own marks (the Khmer inherent vowels are hidden
+  // characters themselves and end the walk)
+  while (prev !== '' && ANY_MARK.test(prev) && SPACED.test(prev) && prev !== cp(0x17b4) && prev !== cp(0x17b5)) {
+    j -= prev.length
+    prev = before(s, j)
+  }
+  if (!isSpacedBase(prev)) return false
+  return next === '' || next === '\r' || isBreak(next) || isSpacedBase(next)
+}
+
+// does the engine leave the hidden character `m`, at `i` in `s`, as it is?
+function leftAlone(s: string, i: number, m: string): boolean {
+  const c = m.codePointAt(0)!
+  if (c === ZWSP) return spaceLeft(s, i)
+  const prev = before(s, i)
+  const next = at(s, i + m.length)
+  if (c === ZWJ || c === ZWNJ) {
+    if (c === ZWJ) return (WORD.test(prev) && JOINED.test(prev)) || (PICTO_END.test(prev) && PICTO.test(next))
+    // the non-joiner also stays before a letter it parts from the one before
+    return (WORD.test(prev) && PARTED.test(prev)) || (WORD_OR_DIGIT.test(prev) && WORD.test(next) && PARTED.test(next))
+  }
+  if (c === VS15 || c === VS16) {
+    if (VS_BASE.test(prev)) return true
+    return c === VS16 && KEYCAP_BASE.test(prev) && next === cp(KEYCAP)
+  }
+  if (c >= 0x180b && c <= 0x180f) return MONGOLIAN.test(prev)
+  if (c === 0x17b4 || c === 0x17b5) return KHMER.test(prev)
+  if (isTag(c)) {
+    // back over the run of tags to the flag they would spell
+    let j = i
+    while (j >= 2 && isTag(s.codePointAt(j - 2))) j -= 2
+    return j >= 2 && TAG_FLAG.test(s.slice(j - 2))
+  }
+  return false
+}
+
+// `s` as the engine draws it: a hidden character it marks spelled as its code
+function drawn(s: string): string {
+  if (!hiddenShown || !HIDDEN.test(s)) return s
+  return s.replace(HIDDEN_EACH, (m: string, i: number, all: string) =>
+    leftAlone(all, i, m) ? m : '<U+' + m.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0') + '>',
+  )
+}
+
+/** Could the engine draw a character of `s` as its code? Never with the display off. */
+export function mayCode(s: string): boolean {
+  return hiddenShown && HIDDEN.test(s)
+}
+
+/**
+ * The pieces of `s` a cut may fall between: its code points, as every cut
+ * always took them. Where the engine may draw a code they are whole
+ * grapheme clusters: a selector or a joiner cut from its base is drawn as
+ * one, so a cut that fell inside a keycap or a ZWJ emoji counted eight
+ * cells it would lose again a code point later.
+ */
+export function cutUnits(s: string): string[] {
+  if (!segmenter || !mayCode(s)) return [...s]
+  return Array.from(segmenter.segment(s), g => g.segment)
+}
+
 // printable ASCII: one cell a character, so no segmenter. Most prose is
 // this, and since engine 2.1.339 runs a mod's code with no JIT the
 // segmenter cost the live box ~6 ms a flush (0.24.0)
@@ -119,8 +321,9 @@ const ASCII = /^[\x20-\x7e]*$/
 
 /** cells `s` takes on the terminal, SGR escapes ignored */
 export function cellWidth(s: string): number {
-  const clean = s.replace(SGR, '')
-  if (ASCII.test(clean)) return clean.length
+  const stripped = s.replace(SGR, '')
+  if (ASCII.test(stripped)) return stripped.length
+  const clean = drawn(stripped)
   if (segmenter) {
     let n = 0
     for (const { segment } of segmenter.segment(clean)) n += graphemeWidth(segment)
@@ -137,9 +340,10 @@ export function cellWidth(s: string): number {
  * width a row of them leaves a cell free: cells / width came up a row short.
  */
 export function chopRows(s: string, width: number): { rows: number; last: number } {
-  const clean = s.replace(SGR, '')
+  const stripped = s.replace(SGR, '')
   const w = Math.max(1, Math.floor(width))
-  if (ASCII.test(clean)) return { rows: Math.max(1, Math.ceil(clean.length / w)), last: clean.length === 0 ? 0 : clean.length % w || w }
+  if (ASCII.test(stripped)) return { rows: Math.max(1, Math.ceil(stripped.length / w)), last: stripped.length === 0 ? 0 : stripped.length % w || w }
+  const clean = drawn(stripped)
   let rows = 1
   let col = 0
   const place = (g: number) => {
@@ -157,25 +361,44 @@ export function chopRows(s: string, width: number): { rows: number; last: number
 // HORIZONTAL ELLIPSIS, U+2026, as glyphs.ts has it (width.ts stays standalone)
 const ELLIPSIS = cp(0x2026)
 
-/** the longest head of `s` within `n` cells */
-function headCells(s: string, n: number): string {
+// A word break is a code at the end of a cut and none once its next letter
+// is in, so where the engine may draw codes a cut that stops fitting can fit
+// again a piece later: by at most a run of three breaks, nine cells each.
+const CODE_SLACK = 27
+
+/**
+ * The longest tail of `s` that fits `n` cells with `lead` (an ellipsis)
+ * before it, the lead not included: `headBefore` from the other end.
+ */
+function tailAfter(s: string, lead: string, n: number): string {
+  const coded = mayCode(s)
+  const room = n - cellWidth(lead)
+  const chars = cutUnits(s)
   let out = ''
-  for (const ch of s) {
-    if (cellWidth(out + ch) > n) break
-    out += ch
+  let best = ''
+  for (let i = chars.length - 1; i >= 0; i--) {
+    out = chars[i] + out
+    const over = coded ? cellWidth(lead + out) - n : cellWidth(out) - room
+    if (over <= 0) best = out
+    else if (!coded || over > CODE_SLACK) break
   }
-  return out
+  return best
 }
 
-/** the longest tail of `s` within `n` cells */
-function tailCells(s: string, n: number): string {
-  const chars = [...s]
-  let out = ''
-  for (let i = chars.length - 1; i >= 0; i--) {
-    if (cellWidth(chars[i] + out) > n) break
-    out = chars[i] + out
+// The halves of a cut, joined. Where the engine may draw codes the join can
+// add one neither half had: a zero-width space that ended a Thai word, or
+// began one, stands beside the ellipsis now. The head gives pieces back,
+// then the tail, until the whole fits.
+function joinCut(s: string, head: string, mid: string, tail: string, n: number): string {
+  if (!mayCode(s)) return head + mid + tail
+  let h = head
+  let t = tail
+  while (cellWidth(h + mid + t) > n) {
+    if (h !== '') h = cutUnits(h).slice(0, -1).join('')
+    else if (t !== '') t = cutUnits(t).slice(1).join('')
+    else break
   }
-  return out
+  return h + mid + t
 }
 
 /** cut to `n` cells in the middle: the head and the tail stay, an ellipsis between */
@@ -183,7 +406,29 @@ export function clipMiddle(s: string, n: number): string {
   if (cellWidth(s) <= n) return s
   if (n <= 0) return ''
   const head = Math.ceil((n - 1) / 2)
-  return headCells(s, head) + ELLIPSIS + tailCells(s, n - 1 - head)
+  // each half measured with the ellipsis beside it, the whole checked joined
+  return joinCut(s, headBefore(s, ELLIPSIS, head + 1), ELLIPSIS, tailAfter(s, ELLIPSIS, n - head), n)
+}
+
+/**
+ * The longest head of `s` that fits `n` cells with `tail` (an ellipsis)
+ * after it, the tail not included. The tail is measured with the text only
+ * where the engine may draw a code, since what follows a hidden character
+ * can make it one; anywhere else the tail's own cells come off `n`, as the
+ * cuts always counted.
+ */
+export function headBefore(s: string, tail: string, n: number): string {
+  const coded = mayCode(s)
+  const room = n - cellWidth(tail)
+  let out = ''
+  let best = ''
+  for (const ch of cutUnits(s)) {
+    out += ch
+    const over = coded ? cellWidth(out + tail) - n : cellWidth(out) - room
+    if (over <= 0) best = out
+    else if (!coded || over > CODE_SLACK) break
+  }
+  return best
 }
 
 /** a path cut to `n` cells, its file name kept whole when it fits: `hooks/...render.ts` */
@@ -191,5 +436,5 @@ export function clipPath(s: string, n: number): string {
   if (cellWidth(s) <= n) return s
   const base = s.slice(s.lastIndexOf('/') + 1)
   if (base === s || cellWidth(base) + 2 > n) return clipMiddle(s, n)
-  return headCells(s, n - cellWidth(base) - 2) + ELLIPSIS + '/' + base
+  return joinCut(s, headBefore(s, ELLIPSIS + '/', n - cellWidth(base)), ELLIPSIS + '/', base, n)
 }
