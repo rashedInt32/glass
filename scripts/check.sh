@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Every check the README lists, in one run; CI runs the same script.
 # tsc needs .claude-plugin/types, which the engine lays on a live load
-# (never committed): without them the step says so and moves on.
+# (never committed): without them the step says so and moves on, but in CI,
+# where scripts/ci-types.py lays them first, it fails.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,9 +15,10 @@ command claude plugin validate . || fail=1
 step 'tsc'
 if [ -d .claude-plugin/types ]; then
   # a bare `npx tsc` fetches an unrelated package named tsc
-  npx --yes -p typescript tsc -p . || fail=1
+  npx --yes -p typescript@7.1.2 tsc -p . || fail=1
 else
   echo 'skipped: no .claude-plugin/types (load the plugin in a session once)'
+  [ -z "${CI:-}" ] || fail=1
 fi
 
 step 'claude plugin test'

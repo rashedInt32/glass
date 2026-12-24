@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, RenderElement, Register } from 'claude-code'
 
 import type { GlassAgent, GlassCall, GlassPrompt, GlassServerTool, GlassTurn } from '../types'
-import { MAX_PAINTED_LINES, cleanHint, renderHint, clockCells, fmtToolTime, isEditTool, toolText, setCwd, renderAgentLaunch, renderBand, renderBashResult, renderDiff, renderEventRow, renderGroupRow, renderMessageRow, renderNoOutput, renderServerToolRows, renderShot, renderSkillLoad, shotCells, renderToolError, renderToolOutput, renderTreeRow, renderTurnEnd, renderUserRow, toolLine } from './chrome'
+import { MAX_PAINTED_LINES, cleanHint, renderHint, clockCells, fmtToolTime, isEditTool, toolText, setCwd, renderAgentLaunch, renderBand, renderBashResult, renderDiff, renderEventRow, renderGroupRow, renderMessageRow, renderNoOutput, renderServerToolRows, renderSkillLoad, renderToolError, renderToolOutput, renderTreeRow, renderTurnEnd, renderUserRow } from './chrome'
 import type { ChangedFile, Hunk, TurnView } from './chrome'
 import { G } from './glyphs'
 import { parseMarkdown } from './markdown'
@@ -11,15 +11,16 @@ import { paletteNameOf, paletteNamed } from './palette'
 import type { Palette, PaletteName } from './palette'
 import { groundHex, grounded } from './theme'
 import { installTheme } from './install'
+import { configDir } from './paths'
 import { choicesFor, clear, gather, parseArgs, planFrom, reportText, rootsFor } from './storage'
 import { writeIntent } from './prose'
 import { planSections, renderPlan, renderReply, renderReplyPlan } from './render'
-import type { FileLink } from './render'
+import { forgetMisses, linkFrom, linkable, place, statFiles, toolHref } from './links'
+import { MACHINE_ORIGINS, isNamed, isOn, loadHistory, notePrompt, noteRead, pictureBody, pictureMemory, pictures, picturesDraw, readDraws, shotFor } from './pictures'
 import { StreamStore, flushShows, markerFor, tailFit, tailRows } from './stream'
 import { marksFor, promptForRow, turnForRow } from './rows'
 import { typeset } from './typeset'
-import { CONVERTIBLE, hashOf, namedIn, pictureOf, pictureReadOrder, readPath, shotFromPng } from './shot'
-import type { Picture, Shot } from './shot'
+import { pictureOf, pictureReadOrder, readPath } from './shot'
 import { setHiddenShown, showsHidden } from './width'
 
 // The turns this session, newest last. A user row finds its own turn in
@@ -49,11 +50,6 @@ const HISTORY = 48
 const PARSED_MAX = 64
 // how long a landing reply waits for the live box to drop it (0.23.0)
 const BOX_WAIT_MS = 250
-// file links (0.24.0): the engine's click-to-view width floor, stats one
-// reply may start, and the cache's cap
-const LINK_COLUMNS = 110
-const FILE_STATS_MAX = 40
-const FILE_CACHE_MAX = 2048
 const ANSWER_MAX = 20000
 
 const ESC = String.fromCodePoint(0x1b)
@@ -169,258 +165,6 @@ function bashBody(t: Elements['terminal'], p: Palette, output: unknown, isErrore
   return renderToolOutput(t, p, lines, { columns: cols, maxLines })
 }
 
-// File links (0.24.0): a file path in a reply or a tool row opens in the
-// engine's file viewer beside the chat (click-to-view, engine 2.1.335). The
-// engine offers it in fullscreen, outside VS Code, in a git working copy, at
-// 110 columns or more; glass links on the same terms, and only a path that
-// stats as a file. `isFile` caches the stats; a miss stays false until the
-// next turn, when a Write may have made it.
-let inRepo = false
-let inVsCode = false
-let sessionDir = ''
-const isFile = new Map<string, boolean>()
-function linkable(e: { surface?: string; viewport?: { isFullscreen?: boolean; columns?: number } }): boolean {
-  return e.surface === 'terminal' && e.viewport?.isFullscreen === true && inRepo && !inVsCode && (e.viewport?.columns ?? 0) >= LINK_COLUMNS
-}
-// a path as the viewer opens it: absolute, normalized, URL-encoded. A path
-// with `#`, `?` or `%` stays plain rather than be guessed at
-function fileUrl(path: string): { path: string; href: string } | null {
-  if (/[#?%\n]/.test(path)) return null
-  const abs = path.startsWith('/') ? path : path.startsWith('~/') ? (home ? home + path.slice(1) : '') : sessionDir ? `${sessionDir}/${path}` : ''
-  if (abs === '') return null
-  try {
-    const url = new URL('file://' + abs)
-    return { path: decodeURIComponent(url.pathname), href: url.href }
-  } catch {
-    return null
-  }
-}
-const lineHash = (line: number | null) => (line && line > 0 ? `#L${line}` : '')
-// what the cache knows: an href, or null with an unseen path put in `missed`
-function linkFrom(missed: Set<string>): FileLink {
-  return (path, line) => {
-    const url = fileUrl(path)
-    if (!url) return null
-    const known = isFile.get(url.path)
-    if (known === undefined) missed.add(url.path)
-    return known ? url.href + lineHash(line) : null
-  }
-}
-// stats the paths (at most FILE_STATS_MAX), true when any is a file
-async function statFiles($: EngineInterface, paths: Iterable<string>): Promise<boolean> {
-  if (isFile.size > FILE_CACHE_MAX) isFile.clear()
-  const list = [...paths].slice(0, FILE_STATS_MAX)
-  const found = await Promise.all(list.map(async path => {
-    const file = await $.fs.stat(path).then(st => st.kind === 'file', () => false)
-    isFile.set(path, file)
-    return file
-  }))
-  return found.includes(true)
-}
-// a done tool row's path, as subjectNodes draws it: a Read opens at its
-// offset, an Edit at its first changed line
-async function toolHref($: EngineInterface, input: unknown, output: unknown): Promise<string | null> {
-  const args = (input ?? {}) as Record<string, unknown>
-  const raw = [args.file_path, args.path, args.notebook_path].find((v): v is string => typeof v === 'string' && v !== '')
-  const url = raw ? fileUrl(raw) : null
-  if (!url) return null
-  if (!isFile.has(url.path)) await statFiles($, [url.path])
-  return isFile.get(url.path) ? url.href + lineHash(toolLine(args, output)) : null
-}
-
-// Screenshots draw outside tmux only (0.6.0): inside it the engine's text
-// body stays, unless CLAUDE_CODE_FORCE_TERMINAL_IMAGES vouches that pictures
-// reach the terminal. sluice passes the engine's kitty codes through as they
-// are, so pictures draw there (live, 2026-10-28).
-let inTmux = false
-// the `screenshots` option (0.7.0): off, every screenshot row keeps the
-// engine's text body, in tmux and out; follows /config live. Off unless
-// turned on (0.17.1): a devtools run takes a screenshot a step, and drawn
-// they buried the turn's result.
-let shotsOn = false
-const isOn = (v: unknown) => v === true || v === 'true'
-
-// Pictures Claude looked at (0.8.0): MCP screenshots in any format, and
-// image files it read. `home` and the person's recent prompts tell which
-// files they fed Claude themselves; those are never drawn back.
-let home = ''
-// as many prompts as `$.session.messages()` hands back: a picture named
-// long ago stays the person's
-const PROMPTS_MAX = 4096
-// prompt origins no person typed (PromptOrigin)
-const MACHINE_ORIGINS = new Set(['task-notification', 'peer', 'peer-send-message', 'projects-relay', 'coordinator', 'observer', 'observer-activity', 'auto-continuation'])
-const READ_PATHS_MAX = 8192
-
-// What tells a Read picture the person fed Claude from one Claude found, per
-// load: a reload starts empty and reads the conversation again.
-type PictureMemory = {
-  prompts: string[]
-  // each Read's file, by its tool_use_id: the ToolResult row carries no
-  // input, so the row learns its path here (tool.call, a ToolUse or
-  // ToolGroup row, or the conversation)
-  readPaths: Map<string, string>
-  history: Promise<boolean> | null
-  loaded: boolean
-}
-const pictureMemory = (): PictureMemory => ({ prompts: [], readPaths: new Map(), history: null, loaded: false })
-function notePrompt(m: PictureMemory, text: string) {
-  m.prompts.push(text)
-  if (m.prompts.length > PROMPTS_MAX) m.prompts.shift()
-}
-function noteRead(m: PictureMemory, id: unknown, input: unknown) {
-  const path = readPath(input)
-  if (typeof id !== 'string' || path === '') return
-  m.readPaths.set(id, path)
-  if (m.readPaths.size > READ_PATHS_MAX) m.readPaths.delete(m.readPaths.keys().next().value!)
-}
-const isNamed = (m: PictureMemory, path: string) => namedIn(m.prompts, path, home)
-// The conversation so far, read before the first Read picture draws: a
-// resumed session's prompts and reads, which no prompt.submit or tool.call
-// of this load saw. Every user message counts as named, a task
-// notification's too: that only keeps a picture back. When the read fails,
-// no Read picture draws, and the next draw reads again. A draw waits on the
-// read HISTORY_MS at most: past that its picture keeps the engine's row and
-// a later draw finds the read done.
-const HISTORY_MS = 2000
-function loadHistory($: EngineInterface, m: PictureMemory): Promise<boolean> {
-  if (m.loaded) return Promise.resolve(true)
-  m.history ??= Promise.resolve().then(() => $.session.messages()).then(messages => {
-    for (const msg of messages) {
-      if (msg.role === 'user' && msg.text !== '') notePrompt(m, msg.text)
-      for (const u of msg.toolUses) if (u.tool === 'Read') noteRead(m, u.tool_use_id, u.input)
-    }
-    m.loaded = true
-    return true
-  }, () => {
-    m.history = null
-    return false
-  })
-  // where the clock cannot sleep (the test kit), the draw waits for the read
-  const waited = $.clock.sleep(HISTORY_MS).then(() => false, () => new Promise<never>(() => {}))
-  return Promise.race([m.history, waited])
-}
-// whether a Read's picture may draw: its file is known and the person did
-// not name it
-async function readDraws($: EngineInterface, m: PictureMemory, path: string | undefined): Promise<boolean> {
-  return (await loadHistory($, m)) && path !== undefined && path !== '' && !isNamed(m, path)
-}
-
-// A picture's body, or null where the engine's stays.
-async function pictureBody($: EngineInterface, t: Elements['terminal'], p: Palette, pic: Picture, columns: number, rows: number): Promise<RenderElement | null> {
-  if (!shotsOn || inTmux) return null
-  const shot = await shotFor($, pic)
-  return shot ? renderShot(t, p, shot, shotCells(shot, columns, rows)) : null
-}
-
-// A PNG draws as it is; any other picture, or one over 2 MiB, is converted
-// once to a PNG with macOS `sips` and kept for the session's redraws. Where
-// that fails (no sips: Linux) the engine's text row stays. The key is the
-// bytes Claude read, never the file's path: a file read twice may hold two
-// pictures (a screenshot taken again to the same path).
-const converted = new Map<string, Promise<Shot | null>>()
-const CONVERTED_MAX = 64
-// One conversion at a time: two started together after a reload lost one
-// `$.process.run` result, and that row waited on it for good (live,
-// 2026-10-28). One that has not finished in CONVERT_MS frees the queue and
-// leaves the cache, so the next draw tries again; one that failed stays
-// failed (no sips: Linux).
-let convertQueue: Promise<unknown> = Promise.resolve()
-const CONVERT_MS = 8000
-const TIMED_OUT: unique symbol = Symbol('timed out')
-async function shotFor($: EngineInterface, pic: Picture): Promise<Shot | null> {
-  if (pic.mime === 'image/png') {
-    const shot = shotFromPng(pic.data)
-    if (shot) return shot
-  }
-  if (!CONVERTIBLE.test(pic.mime)) return null
-  const key = hashOf(pic.data)
-  let job = converted.get(key)
-  if (!job) {
-    // the budget starts when the job does, not while it waits its turn;
-    // where the clock cannot sleep (the test kit), nothing times out
-    const run = convertQueue.then(() => Promise.race([
-      convertPicture($, pic.data, key).catch(() => null),
-      $.clock.sleep(CONVERT_MS).then((): typeof TIMED_OUT => TIMED_OUT, () => new Promise<never>(() => {})),
-    ]))
-    convertQueue = run.catch(() => undefined)
-    job = run.then(shot => {
-      if (shot !== TIMED_OUT) return shot
-      converted.delete(key)
-      return null
-    })
-    converted.set(key, job)
-    if (converted.size > CONVERTED_MAX) converted.delete(converted.keys().next().value!)
-  }
-  return job
-}
-
-// A private folder for converted pictures, made once per load: per user,
-// mode 700, owned by this user and not a link; files a day old go.
-let shotDirJob: Promise<string | null> | null = null
-function shotDir($: EngineInterface): Promise<string | null> {
-  shotDirJob ??= $.process.run(['sh', '-c', [
-    'base="${TMPDIR:-/tmp}"; base="${base%/}"; d="$base/glass-pictures-$(id -u)"',
-    'mkdir -m 700 -p "$d" 2>/dev/null',
-    '[ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || exit 1',
-    'find "$d" -type f -mtime +1 -delete 2>/dev/null; printf "%s" "$d"',
-  ].join('\n')]).then(r => (r.exitCode === 0 && r.stdout.startsWith('/') ? r.stdout.trim() : null), () => null)
-  return shotDirJob
-}
-
-// the most a converted PNG may weigh on disk to draw as bytes
-const PNG_BYTES_MAX = 2 * 1024 * 1024
-async function convertPicture($: EngineInterface, data: string, name: string): Promise<Shot | null> {
-  const dir = await shotDir($)
-  if (!dir) return null
-  const out = `${dir}/${name}.png`
-  // converted before, by this load or an earlier one (a resume, a reload):
-  // the name is the bytes' own, so the PNG is the same; read it back
-  if (await $.fs.stat(out).then(s => s.kind === 'file' && s.size <= PNG_BYTES_MAX, () => false)) {
-    const { base64 } = (await $.fs.read(out, { as: 'bytes' })) as { base64: string }
-    const shot = shotFromPng(base64)
-    if (shot) return shot
-  }
-  // Each run writes its own scratch files: a run that timed out keeps going,
-  // and its retry, or another session converting the same bytes, must not
-  // rewrite the source under its sips (a truncated read draws grey).
-  const run = `${dir}/${name}.${Math.random().toString(36).slice(2, 10)}`
-  try {
-    return await convertRun($, data, `${run}.src`, `${run}.part.png`, out)
-  } finally {
-    await $.process.run(['rm', '-f', `${run}.src`, `${run}.part.png`]).catch(() => undefined)
-  }
-}
-
-async function convertRun($: EngineInterface, data: string, input: string, part: string, out: string): Promise<Shot | null> {
-  // from the bytes Claude read, never the file on disk, which may have
-  // changed since; through stdin, which takes any size (argv stops near 1 MiB)
-  const w = await $.process.run(['sh', '-c', 'base64 -D > "$0"', input], { stdin: data })
-  if (w.exitCode !== 0) return null
-  // the longest side, so every retry shrinks: `-Z` alone would also blow a
-  // small picture up
-  const g = await $.process.run(['sips', '-g', 'pixelWidth', '-g', 'pixelHeight', input])
-  const sides = [...g.stdout.matchAll(/pixel(?:Width|Height): (\d+)/g)].map(m => Number(m[1]))
-  if (g.exitCode !== 0 || sides.length !== 2) return null
-  const longest = Math.max(...sides)
-  // as it is first, then smaller while the PNG weighs over 2 MiB; written
-  // under the part name and moved into place once it draws, so a read of
-  // `out` (another session's) never sees half a PNG
-  for (const scale of [1, 0.75, 0.5, 0.35]) {
-    const side = Math.max(1, Math.round(longest * scale))
-    const r = await $.process.run(['sips', '-s', 'format', 'png', ...(scale < 1 ? ['-Z', String(side)] : []), input, '--out', part])
-    if (r.exitCode !== 0) return null
-    // past the limit the bytes cannot draw: shrink without reading them
-    const size = await $.fs.stat(part).then(s => s.size, () => Infinity)
-    if (size > PNG_BYTES_MAX) continue
-    const { base64 } = (await $.fs.read(part, { as: 'bytes' })) as { base64: string }
-    const shot = shotFromPng(base64)
-    if (!shot) return null
-    await $.process.run(['mv', '-f', part, out]).catch(() => undefined)
-    return shot
-  }
-  return null
-}
-
 // one main-loop call recorded under its turn, replacing an earlier record
 // of the same id
 async function setCall($: EngineInterface, turnId: string, call: GlassCall) {
@@ -445,7 +189,7 @@ export const register: Register = (on, options) => {
   let paletteName = paletteNameOf(opts.palette)
   // notifications (0.5.0): on unless the option says otherwise; follows /config live
   let notifyOn = opts.notify !== false
-  shotsOn = isOn(opts.screenshots)
+  pictures.on = isOn(opts.screenshots)
   // typeset prose (hooks/typeset.ts): on unless the option says otherwise;
   // follows /config live
   let typographyOn = opts.typography !== false && opts.typography !== 'false'
@@ -567,10 +311,13 @@ export const register: Register = (on, options) => {
     serverTools: [] as GlassServerTool[],
   }
 
+  // every option hook takes the value that was written, which a hook beneath
+  // may have changed; a refused change leaves the option as it was
   on('config.set', { key: 'glass.palette' }, async ($, e, next) => {
     const result = await next(e)
-    palette = grounded(paletteNamed(e.value), ground)
-    paletteName = paletteNameOf(e.value)
+    if (result.deny !== undefined) return result
+    palette = grounded(paletteNamed(result.value), ground)
+    paletteName = paletteNameOf(result.value)
     await followTheme($, paletteName, ground)
     return result
   })
@@ -579,7 +326,8 @@ export const register: Register = (on, options) => {
   // reaches them through the theme file, as a new palette does
   on('config.set', { key: 'glass.ground' }, async ($, e, next) => {
     const result = await next(e)
-    ground = e.value
+    if (result.deny !== undefined) return result
+    ground = result.value
     palette = grounded(paletteNamed(paletteName), ground)
     if (typeof ground === 'string' && ground.trim() !== '' && !groundHex(ground)) $.ui.toast('glass: ground is not a hex color such as #0b1029; the palette keeps its own tints')
     await followTheme($, paletteName, ground)
@@ -591,7 +339,8 @@ export const register: Register = (on, options) => {
 
   on('config.set', { key: 'glass.screenshots' }, async ($, e, next) => {
     const result = await next(e)
-    shotsOn = isOn(e.value)
+    if (result.deny !== undefined) return result
+    pictures.on = isOn(result.value)
     $.ui.invalidate('ui.render')
     return result
   })
@@ -599,7 +348,8 @@ export const register: Register = (on, options) => {
   // replies already parsed were parsed the other way: the cache goes
   on('config.set', { key: 'glass.typography' }, async ($, e, next) => {
     const result = await next(e)
-    typographyOn = e.value !== false && e.value !== 'false'
+    if (result.deny !== undefined) return result
+    typographyOn = result.value !== false && result.value !== 'false'
     parsed.clear()
     $.ui.invalidate('ui.render')
     return result
@@ -607,7 +357,8 @@ export const register: Register = (on, options) => {
 
   on('config.set', { key: 'glass.notify' }, async ($, e, next) => {
     const result = await next(e)
-    notifyOn = e.value !== false
+    if (result.deny !== undefined) return result
+    notifyOn = result.value !== false
     return result
   })
 
@@ -616,15 +367,17 @@ export const register: Register = (on, options) => {
     $.ui.status(undefined)
     // forced on, the person vouches that pictures reach the terminal
     const forced = Boolean(await $.env.get('CLAUDE_CODE_FORCE_TERMINAL_IMAGES').catch(() => undefined))
-    inTmux = !forced && Boolean(await $.env.get('TMUX').catch(() => undefined))
-    home = (await $.env.get('HOME').catch(() => undefined)) ?? ''
+    pictures.inTmux = !forced && Boolean(await $.env.get('TMUX').catch(() => undefined))
+    const home = (await $.env.get('HOME').catch(() => undefined)) ?? ''
     try {
-      sessionDir = (await $.session.cwd()).replace(/\/+$/, '')
+      place.sessionDir = (await $.session.cwd()).replace(/\/+$/, '')
     } catch {
-      sessionDir = ''
+      place.sessionDir = ''
     }
-    setCwd(sessionDir)
-    inVsCode = (await $.env.get('TERM_PROGRAM').catch(() => undefined)) === 'vscode'
+    setCwd(place.sessionDir)
+    place.home = home
+    pictures.home = home
+    place.inVsCode = (await $.env.get('TERM_PROGRAM').catch(() => undefined)) === 'vscode'
     // engine 2.1.353 draws a hidden character as its code, in a mod's Text
     // too; nothing says whether it does, so the ruler reads what switches it
     // (width.ts, showsHidden)
@@ -643,7 +396,7 @@ export const register: Register = (on, options) => {
     ])
     // the first three switch it off set to anything, the rest name a provider
     setHiddenShown(showsHidden(engine, show, quiet.slice(0, 3), quiet.slice(3)))
-    inRepo = (await $.vcs.detect({ path: '.' }).catch(() => null)) !== null
+    place.inRepo = (await $.vcs.detect({ path: '.' }).catch(() => null)) !== null
     try {
       commands = new Set((await $.command.list()).map(c => c.name))
     } catch {
@@ -661,8 +414,11 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'storage' }, async ($, e) => {
     const asked = parseArgs(e.args)
     if ('error' in asked) return { text: asked.error }
+    const { home } = place
     if (!home) return { text: 'glass: HOME is not set, so the storage folders are unknown.' }
-    const roots = rootsFor(home)
+    const config = configDir(home, await $.env.get('CLAUDE_CONFIG_DIR'))
+    if (!config) return { text: 'glass: CLAUDE_CONFIG_DIR is not an absolute path, so the storage folders are unknown.' }
+    const roots = rootsFor(home, config)
     const snap = await gather($, roots)
     if (!asked.clean) return { text: reportText(snap) }
     const plan = planFrom(snap, asked.days)
@@ -883,7 +639,7 @@ export const register: Register = (on, options) => {
     for (const c of e.props.calls) if (typeof c.tool_use_id === 'string' && inTranscript.delete(c.tool_use_id)) back = true
     if (back) $.ui.invalidate('ui.render')
     // a group with no Read picture never waits on the conversation
-    const readPictures = shotsOn && !inTmux && e.props.calls.some((c: { tool: string; output?: unknown }) => c.tool === 'Read' && pictureOf(c.output) !== null)
+    const readPictures = picturesDraw() && e.props.calls.some((c: { tool: string; output?: unknown }) => c.tool === 'Read' && pictureOf(c.output) !== null)
     // the newest Read picture that draws: a JPEG with no sips gives way to
     // an older PNG rather than leave the group with none
     let chosen: string | null = null
@@ -920,7 +676,7 @@ export const register: Register = (on, options) => {
     // and when a call returned a screenshot that draws: the picture never
     // hides behind a count (0.6.0); one glass cannot draw keeps the group folded
     let shot = false
-    if (shotsOn && !inTmux) {
+    if (picturesDraw()) {
       for (const c of e.props.calls) {
         if (!c.tool.startsWith('mcp__') || c.isRunning) continue
         const pic = pictureOf(c.output)
@@ -1019,7 +775,7 @@ export const register: Register = (on, options) => {
     if (grouped.has(e.props.tool_use_id) && (isRead || e.props.tool.startsWith('mcp__'))) {
       const owns = !e.props.isErrored && (!isRead || ((expandAllNow || pictureReads.has(e.props.tool_use_id)) && mayDraw))
       const pic = owns ? pictureOf(e.props.output, path) : null
-      const drawn = pic !== null && shotsOn && !inTmux && (await shotFor($, pic)) !== null
+      const drawn = pic !== null && picturesDraw() && (await shotFor($, pic)) !== null
       return drawn ? $.ui.resolve(e).Box({ display: 'none', children: [] }) : next(e)
     }
     if ((e.props.tool.startsWith('mcp__') || (isRead && mayDraw)) && !e.props.isErrored) {
@@ -1062,8 +818,7 @@ export const register: Register = (on, options) => {
     // submit: a prompt queued mid-turn flipped the reply still streaming
     marks = !writeIntent(e.text)
     liveId = null
-    // a path missing last turn may be there now
-    for (const [path, file] of isFile) if (!file) isFile.delete(path)
+    forgetMisses()
     await update($, streaming, () => null)
     await update($, liveTurn, () => e.turnId)
     live.startedAt = await $.clock.now()
@@ -1143,13 +898,15 @@ export const register: Register = (on, options) => {
     }
     if (main) {
       const ms = (await $.clock.now()) - t0
-      if (r.isError) {
+      // a refused call carries `deny` and no `isError`: its dot drew green
+      const failed = r.isError === true || r.deny !== undefined
+      if (failed) {
         live.failed += 1
         live.lastFailedTool = e.tool
       }
       if (id) callMs.set(id, ms)
       if (id) liveCalls.delete(id)
-      if (id && turnId) await setCall($, turnId, { id, tool: e.tool, status: r.isError ? 'failed' : 'ok', ms })
+      if (id && turnId) await setCall($, turnId, { id, tool: e.tool, status: failed ? 'failed' : 'ok', ms })
     }
     return r
   })

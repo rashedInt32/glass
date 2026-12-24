@@ -2,7 +2,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { CONVERTIBLE, hashOf, lastPictureRead, namedIn, pictureOf, pngSize, shotBox, shotFromPng, shotOf } from '../hooks/shot'
+import { CONVERTIBLE, hashOf, namedIn, pictureOf, pictureReadOrder, pngSize, shotBox, shotFromPng } from '../hooks/shot'
 
 // a PNG header for a picture `w` by `h`: the signature, then IHDR
 function pngHeader(w: number, h: number): string {
@@ -30,6 +30,12 @@ test('the size comes from the PNG header', () => {
   expect(pngSize('***')).toBe(null)
 })
 
+// what an MCP result draws from its own bytes, null where it is converted or the engine's
+const shotOf = (output: unknown) => {
+  const pic = pictureOf(output)
+  return pic?.mime === 'image/png' ? shotFromPng(pic.data) : null
+}
+
 test('the bytes are drawn, even when the engine names a stored copy', () => {
   const head = pngHeader(2000, 1382)
   expect(shotOf(engineResult(head))).toEqual({ source: { png: head }, width: 2000, height: 1382 })
@@ -38,17 +44,12 @@ test('the bytes are drawn, even when the engine names a stored copy', () => {
   expect(shotOf({ content: [{ type: 'image', data: ONE_PX, mimeType: 'image/png' }] })).toEqual({ source: { png: ONE_PX }, width: 1, height: 1 })
 })
 
-test('no picture, a JPEG, or too many bytes stays the engine\'s', () => {
+test('no picture, a JPEG, or too many bytes never draws as it is', () => {
   expect(shotOf(engineResult(pngHeader(10, 10), 'image/jpeg'))).toBe(null)
   expect(shotOf([{ type: 'text', text: 'Navigated to https://example.com' }])).toBe(null)
   expect(shotOf('a string')).toBe(null)
   expect(shotOf(undefined)).toBe(null)
-  expect(shotOf(engineResult(pngHeader(10, 10) + 'A'.repeat(3_000_000), 'image/png', null))).toBe(null)
-})
-
-test('past 2 MiB of bytes the stored copy is drawn instead', () => {
-  const big = pngHeader(2000, 9000) + 'A'.repeat(3_000_000)
-  expect(shotOf(engineResult(big))).toEqual({ source: { file: STORED, format: 'png' }, width: 2000, height: 9000 })
+  expect(shotOf(engineResult(pngHeader(10, 10) + 'A'.repeat(3_000_000)))).toBe(null)
 })
 
 test('the box keeps the aspect and stays inside its caps', () => {
@@ -173,12 +174,12 @@ test('a file the person named in a prompt, as written or under ~, is theirs', ()
   expect(namedIn(prompts, '', '/Users/me')).toBe(false)
 })
 
-test('a group draws one Read picture: the last the person did not name', () => {
+test('a group asks its Read pictures newest first, none the person named', () => {
   const calls = [readCall('r1', '/tmp/a.png'), readCall('r2', '/tmp/b.png'), { tool_use_id: 'g1', tool: 'Grep', input: {}, isRunning: false, isErrored: false, output: {} }]
-  expect(lastPictureRead(calls, () => false)).toBe('r2')
-  expect(lastPictureRead(calls, p => p === '/tmp/b.png')).toBe('r1')
-  expect(lastPictureRead([{ ...readCall('r3', '/tmp/c.png'), isRunning: true }], () => false)).toBe(null)
-  expect(lastPictureRead([{ tool_use_id: 'r4', tool: 'Read', input: { file_path: '/a.ts' }, output: { type: 'text', file: {} } }], () => false)).toBe(null)
+  expect(pictureReadOrder(calls, () => false)).toEqual(['r2', 'r1'])
+  expect(pictureReadOrder(calls, p => p === '/tmp/b.png')).toEqual(['r1'])
+  expect(pictureReadOrder([{ ...readCall('r3', '/tmp/c.png'), isRunning: true }], () => false)).toEqual([])
+  expect(pictureReadOrder([{ tool_use_id: 'r4', tool: 'Read', input: { file_path: '/a.ts' }, output: { type: 'text', file: {} } }], () => false)).toEqual([])
 })
 
 test('mounted: two image reads in a folded group draw exactly one Image', { options: { screenshots: true } }, async ($, on) => {

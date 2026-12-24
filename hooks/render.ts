@@ -68,7 +68,7 @@ const MAX_TEXT = 10000
 // A run as strings the API takes: past MAX_TEXT characters it goes as
 // several, side by side in the same Text, so it draws the same. A cut
 // never splits a surrogate pair.
-function cut(s: string): string[] {
+export function cut(s: string): string[] {
   if (s.length <= MAX_TEXT) return [s]
   const out: string[] = []
   for (let i = 0; i < s.length; ) {
@@ -80,6 +80,41 @@ function cut(s: string): string[] {
   }
   return out
 }
+
+// Markdown the engine draws, as pieces it takes: past MAX_TEXT characters it
+// is parted between lines, one element under the other (it was cut there and
+// the rest was lost). A table's later pieces open with its header and rule
+// again, or their rows would read as text.
+export function markdownParts(text: string, table = false): string[] {
+  if (text.length <= MAX_TEXT) return [text]
+  const lines = text.split('\n')
+  const head = table ? lines.slice(0, 2).join('\n') + '\n' : ''
+  // a header too long to repeat is not repeated
+  const again = head.length < MAX_TEXT / 2 ? head : ''
+  const out: string[] = []
+  let part: string | null = null
+  for (const line of lines) {
+    if (part === null) part = line
+    else if (part.length + 1 + line.length <= MAX_TEXT) part += '\n' + line
+    else {
+      out.push(part)
+      part = again + line
+    }
+    // one line longer than a piece holds is cut inside
+    if (part.length > MAX_TEXT) {
+      const pieces = cut(part)
+      part = pieces.pop()!
+      out.push(...pieces)
+    }
+  }
+  if (part) out.push(part)
+  return out
+}
+function engineMarkdown(t: Table, text: string, table = false): RenderElement {
+  const parts = markdownParts(text, table).map(s => t.Markdown({ text: s }))
+  return parts.length === 1 ? parts[0]! : t.Box({ flexDirection: 'column', children: parts })
+}
+
 // a tinted card never gets narrower than this
 const CARD_MIN = 60
 // how far H2 steps from the heading color toward `meta`
@@ -413,7 +448,7 @@ function renderBlock(c: Ctx, b: Block): RenderElement {
     case 'rule':
       return t.Text({ color: p.rule, children: [G.rule.repeat(Math.min(m, CARD_MIN))] })
     case 'raw':
-      return t.Markdown({ text: b.text.slice(0, MAX_TEXT) })
+      return engineMarkdown(t, b.text)
     case 'quote':
       return renderQuote(c, b.blocks)
     case 'table':
@@ -804,7 +839,7 @@ function renderTable(c: Ctx, header: Inline[][], align: (Align | null)[], rows: 
   const { t, p } = c
   const cols = header.length
   const widths = tableColumns(header, align, rows, c.m)
-  if (!widths) return t.Markdown({ text: raw.slice(0, MAX_TEXT) })
+  if (!widths) return engineMarkdown(t, raw, true)
   const trails = decimalTrails(align, rows, cols)
   // a squeezed table: each cell sits in a box its column wide and wraps
   // there. A table that fits keeps one padded Text per cell, as before.

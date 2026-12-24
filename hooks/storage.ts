@@ -15,7 +15,9 @@
 // argument vector (no shell). Every rm target passes `isSafeTarget` first:
 // a session file or folder named by a session id under the transcripts or
 // file-history root, or a version folder under the versions root. A
-// project's `memory/` folder is never a target.
+// project's `memory/` folder is never a target. Nor is a session open in any
+// terminal, and what the scan found is looked at again after the dialog,
+// which may have stood open for hours.
 import type { EngineInterface } from 'claude-code'
 
 export const DEFAULT_DAYS = 30
@@ -27,12 +29,16 @@ const TOP_PROJECTS = 8
 
 export type Roots = {
   home: string
-  /** ~/.claude */
+  /** ~/.claude, or CLAUDE_CONFIG_DIR */
   config: string
   /** ~/.claude/projects */
   projects: string
   /** ~/.claude/file-history */
   history: string
+  /** ~/.claude/sessions: `<pid>.json` per open session */
+  open: string
+  /** ~/.claude.json, which names the projects; inside a CLAUDE_CONFIG_DIR */
+  settings: string
   /** ~/.local/share/claude/versions */
   versions: string
   /** ~/.local/state/claude/locks: `<version>#<pid>.lock` per live process */
@@ -57,6 +63,8 @@ export type Worktree = { repo: string; path: string; bytes: number; clean: boole
 export type Snapshot = {
   now: number
   currentSession: string
+  /** the sessions open in any terminal; null where that cannot be told */
+  openSessions: readonly string[] | null
   configBytes: number
   pluginsBytes: number
   historyBytes: number
@@ -73,13 +81,14 @@ export type Plan = {
   worktrees: Worktree[]
 }
 
-export function rootsFor(home: string): Roots {
-  const config = `${home}/.claude`
+export function rootsFor(home: string, config = `${home}/.claude`): Roots {
   return {
     home,
     config,
     projects: `${config}/projects`,
     history: `${config}/file-history`,
+    open: `${config}/sessions`,
+    settings: config === `${home}/.claude` ? `${home}/.claude.json` : `${config}/.claude.json`,
     versions: `${home}/.local/share/claude/versions`,
     locks: `${home}/.local/state/claude/locks`,
   }
@@ -138,9 +147,11 @@ export function isSafeTarget(path: string, roots: Roots): boolean {
 
 export function planFrom(snap: Snapshot, days: number): Plan {
   const cutoff = snap.now - days * DAY_MS
+  const open = snap.openSessions
   return {
     days,
-    sessions: snap.sessions.filter(s => s.mtimeMs < cutoff && s.id !== snap.currentSession),
+    // an open session may sit idle past the cutoff: its files are still in use
+    sessions: open === null ? [] : snap.sessions.filter(s => s.mtimeMs < cutoff && s.id !== snap.currentSession && !open.includes(s.id)),
     versions: snap.versions.filter(v => !v.current),
     worktrees: snap.worktrees.filter(w => w.clean || w.missing),
   }
@@ -169,7 +180,7 @@ export function reportText(snap: Snapshot, days = DEFAULT_DAYS): string {
       ['Plugins', formatBytes(snap.pluginsBytes)],
       ['File history', formatBytes(snap.historyBytes)],
       [`Worktrees, ${snap.worktrees.length} under .claude/worktrees`, formatBytes(worktrees)],
-      ['Everything else in ~/.claude', formatBytes(other)],
+      ['Everything else in the config folder',formatBytes(other)],
     ]),
   )
   const top = [...snap.projects].sort((a, b) => b.bytes - a.bytes).slice(0, TOP_PROJECTS)
@@ -221,7 +232,7 @@ async function list($: EngineInterface, path: string) {
 
 async function knownRepos($: EngineInterface, roots: Roots): Promise<string[]> {
   try {
-    const json = JSON.parse(await $.fs.read(`${roots.home}/.claude.json`)) as { projects?: Record<string, unknown> }
+    const json = JSON.parse(await $.fs.read(roots.settings)) as { projects?: Record<string, unknown> }
     return Object.keys(json.projects ?? {})
   } catch {
     return []
@@ -238,16 +249,46 @@ export function lockedVersions(names: readonly string[], alive: ReadonlySet<stri
   return [...out]
 }
 
+// every live pid, not `ps -p <list>`: macOS ps prints nothing at all when one
+// pid in the list is out of range, as a stale record's may be. Null: ps failed
+async function livePids($: EngineInterface): Promise<Set<string> | null> {
+  const r = await $.process.run(['ps', '-axo', 'pid='], { timeoutMs: 10_000 }).catch(() => undefined)
+  return r?.exitCode === 0 ? new Set(r.stdout.split(/\s+/).filter(Boolean)) : null
+}
+
+/**
+ * The sessions open in any terminal: the engine keeps `<pid>.json` for each,
+ * naming its session. A record whose process is gone is stale. Null where a
+ * live process's record cannot be read: which session it holds is unknown, so
+ * the caller clears none.
+ */
+export async function openSessions($: EngineInterface, roots: Roots): Promise<string[] | null> {
+  const pids = (await list($, roots.open)).map(e => /^(\d+)\.json$/.exec(e.name)?.[1]).filter((p): p is string => Boolean(p))
+  if (!pids.length) return []
+  // ps failing: count every record as live
+  const alive = (await livePids($)) ?? new Set(pids)
+  const out: string[] = []
+  for (const pid of pids) {
+    if (!alive.has(pid)) continue
+    const file = `${roots.open}/${pid}.json`
+    try {
+      const id = (JSON.parse(await $.fs.read(file)) as { sessionId?: unknown } | null)?.sessionId
+      if (typeof id !== 'string' || !SESSION_ID.test(id)) return null
+      out.push(id)
+    } catch {
+      // a session that ended since the listing took its record with it
+      if (await $.fs.exists(file).catch(() => true)) return null
+    }
+  }
+  return out
+}
+
 async function liveLockedVersions($: EngineInterface, roots: Roots): Promise<string[]> {
   const names = (await list($, roots.locks)).map(e => e.name)
   const pids = [...new Set(names.map(n => /#(\d+)\.lock$/.exec(n)?.[1]).filter((p): p is string => Boolean(p)))]
   if (!pids.length) return []
-  // every live pid, not `ps -p <list>`: macOS ps prints nothing at all when
-  // one pid in the list is out of range, as a stale lock's may be
-  const r = await $.process.run(['ps', '-axo', 'pid='], { timeoutMs: 10_000 }).catch(() => undefined)
   // ps failing: count every lock as live, so no locked version is offered
-  const alive = r?.exitCode === 0 ? new Set(r.stdout.split(/\s+/).filter(Boolean)) : new Set(pids)
-  return lockedVersions(names, alive)
+  return lockedVersions(names, (await livePids($)) ?? new Set(pids))
 }
 
 // what an install or a build makes again. Any other ignored file may be the
@@ -357,6 +398,7 @@ export async function gather($: EngineInterface, roots: Roots): Promise<Snapshot
   return {
     now,
     currentSession,
+    openSessions: await openSessions($, roots),
     configBytes: size(roots.config),
     pluginsBytes: size(`${roots.config}/plugins`),
     historyBytes: size(roots.history),
@@ -373,28 +415,55 @@ export async function gather($: EngineInterface, roots: Roots): Promise<Snapshot
 
 // ---- clearing ---------------------------------------------------------------
 
-async function rm($: EngineInterface, paths: readonly string[], roots: Roots): Promise<number> {
+/** removes the safe paths; answers those refused or still there */
+async function rm($: EngineInterface, paths: readonly string[], roots: Roots): Promise<Set<string>> {
   const safe = paths.filter(p => isSafeTarget(p, roots))
-  let failed = paths.length - safe.length
+  const left = new Set(paths.filter(p => !isSafeTarget(p, roots)))
   for (let i = 0; i < safe.length; i += RM_BATCH) {
-    const r = await $.process.run(['rm', '-rf', '--', ...safe.slice(i, i + RM_BATCH)], { timeoutMs: 120_000 }).catch(() => undefined)
-    if (!r || r.exitCode !== 0) failed += 1
+    const batch = safe.slice(i, i + RM_BATCH)
+    const r = await $.process.run(['rm', '-rf', '--', ...batch], { timeoutMs: 120_000 }).catch(() => undefined)
+    if (r?.exitCode === 0) continue
+    // one path failing fails the call while the rest still go: ask the disk
+    for (const p of batch) if (await $.fs.exists(p).catch(() => true)) left.add(p)
   }
-  return failed
+  return left
+}
+
+// the sessions of a plan that are still idle: none opened, and no transcript
+// written to, since the scan
+async function stillIdle($: EngineInterface, sessions: readonly Session[], roots: Roots): Promise<Session[]> {
+  const open = await openSessions($, roots)
+  if (open === null) return []
+  const out: Session[] = []
+  for (const s of sessions) {
+    if (open.includes(s.id)) continue
+    const st = await $.fs.stat(s.paths[0]!).catch(() => undefined)
+    if (st && st.mtimeMs <= s.mtimeMs) out.push(s)
+  }
+  return out
 }
 
 export async function clear($: EngineInterface, plan: Plan, keys: ReadonlySet<string>, roots: Roots): Promise<string> {
   const done: string[] = []
   const problems: string[] = []
   if (keys.has('sessions') && plan.sessions.length) {
-    const failed = await rm($, plan.sessions.flatMap(s => s.paths), roots)
-    done.push(`${plural(plan.sessions.length, 'session')} (${formatBytes(sum(plan.sessions))})`)
-    if (failed) problems.push('some session files could not be removed')
+    const idle = await stillIdle($, plan.sessions, roots)
+    const kept = plan.sessions.length - idle.length
+    if (kept) problems.push(`kept ${plural(kept, 'session')}: open now, or changed since the scan`)
+    const left = await rm($, idle.flatMap(s => s.paths), roots)
+    const gone = idle.filter(s => !s.paths.some(p => left.has(p)))
+    if (gone.length) done.push(`${plural(gone.length, 'session')} (${formatBytes(sum(gone))})`)
+    if (gone.length < idle.length) problems.push(`some session files could not be removed (${plural(idle.length - gone.length, 'session')})`)
   }
   if (keys.has('versions') && plan.versions.length) {
-    const failed = await rm($, plan.versions.map(v => v.path), roots)
-    done.push(`${plural(plan.versions.length, 'old CLI version')} (${formatBytes(sum(plan.versions))})`)
-    if (failed) problems.push('some versions could not be removed')
+    const locked = await liveLockedVersions($, roots)
+    const unused = plan.versions.filter(v => !locked.includes(v.name))
+    const kept = plan.versions.length - unused.length
+    if (kept) problems.push(`kept ${plural(kept, 'CLI version')}: in use now`)
+    const left = await rm($, unused.map(v => v.path), roots)
+    const gone = unused.filter(v => !left.has(v.path))
+    if (gone.length) done.push(`${plural(gone.length, 'old CLI version')} (${formatBytes(sum(gone))})`)
+    if (gone.length < unused.length) problems.push(`some versions could not be removed (${unused.length - gone.length})`)
   }
   if (keys.has('worktrees') && plan.worktrees.length) {
     let removed = 0

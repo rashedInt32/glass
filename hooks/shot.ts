@@ -8,11 +8,10 @@
 // session's tool-results. Proved live 2026-10-12 with a probe mod.
 
 export type Shot = {
-  // what the Image draws: the bytes, else the stored file when they are too
-  // many. A file source draws its alt where the engine does not know the
-  // terminal reads this machine's files; one drew its alt in Ghostty under
-  // tmux (live, 2026-10-12). Bytes need no such answer.
-  source: { file: string; format: 'png' } | { png: string }
+  // the bytes, never the stored file: a file source draws its alt where the
+  // engine does not know the terminal reads this machine's files (Ghostty
+  // under tmux, live 2026-10-12)
+  source: { png: string }
   width: number
   height: number
 }
@@ -41,31 +40,6 @@ function blocksOf(output: unknown): Block[] {
   if (Array.isArray(output)) return output.filter((b): b is Block => !!b && typeof b === 'object')
   const content = (output as { content?: unknown } | null | undefined)?.content
   return Array.isArray(content) ? blocksOf(content) : []
-}
-
-// The first PNG an MCP result carries, or null. JPEG and WebP stay the
-// engine's: the Image element takes PNG or raw pixels only.
-export function shotOf(output: unknown): Shot | null {
-  const blocks = blocksOf(output)
-  for (const b of blocks) {
-    if (b.type !== 'image') continue
-    // the engine's shape (`source.data`), or MCP's own (`data`, `mimeType`)
-    const data = typeof b.source?.data === 'string' ? b.source.data : typeof b.data === 'string' ? b.data : ''
-    const mime = typeof b.source?.media_type === 'string' ? b.source.media_type : typeof b.mimeType === 'string' ? b.mimeType : ''
-    if (data === '' || mime !== 'image/png') continue
-    const size = pngSize(data)
-    if (!size) continue
-    if (data.length <= PNG_BASE64_MAX) return { source: { png: data }, ...size }
-    const file = storedPng(blocks)
-    return file ? { source: { file, format: 'png' }, ...size } : null
-  }
-  return null
-}
-
-// The stored copy the engine names in a text block, when it is a PNG.
-function storedPng(blocks: Block[]): string | null {
-  const file = storedCopy(blocks)
-  return file && /\.png$/i.test(file) ? file : null
 }
 
 // The stored copy the engine names in a text block, any format:
@@ -155,7 +129,6 @@ export function pictureReadOrder(calls: readonly Call[], named: (path: string) =
   }
   return order
 }
-export const lastPictureRead = (calls: readonly Call[], named: (path: string) => boolean): string | null => pictureReadOrder(calls, named)[0] ?? null
 
 // The picture's box in cells, aspect kept: a cell is about twice as tall
 // as it is wide. Never wider than `maxCols`, never taller than `maxRows`.

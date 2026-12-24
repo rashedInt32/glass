@@ -12,7 +12,7 @@ import { codeColor, highlightLine, langOf } from './highlight'
 import type { State } from './highlight'
 import { paintLine } from './output'
 import type { Palette } from './palette'
-import { PROSE_MAX, measure } from './render'
+import { PROSE_MAX, cut, measure } from './render'
 import { shellSpans } from './shell'
 import { shotBox } from './shot'
 import type { Shot } from './shot'
@@ -24,6 +24,8 @@ type Press = (e: UiPressArgument) => void
 
 // the API bounds a Text string at this many characters
 const MAX_TEXT = 10000
+// and one drawing at 100000 in all: a prompt stops short of that
+const PROMPT_MAX = 80_000
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit', 'MultiEdit'])
 export function isEditTool(name: string): boolean {
@@ -263,7 +265,7 @@ export function renderUserRow(t: Table, p: Palette, r: UserRow): RenderElement {
       ],
     }),
     // the prompt is prose: it stops at the reply's readable line
-    t.Box({ marginLeft: 2, width: Math.min(m, PROSE_MAX), children: [t.Text({ wrap: 'wrap', children: [safeText(r.text)] })] }),
+    t.Box({ marginLeft: 2, width: Math.min(m, PROSE_MAX), children: [t.Text({ wrap: 'wrap', children: cut(safeText(r.text, PROMPT_MAX)) })] }),
   ]
   if (r.startedAt !== null) {
     rows.push(
@@ -990,7 +992,6 @@ export function renderBand(t: Table, p: Palette, o: BandOptions): RenderElement 
   const w = Math.max(BAND_MIN, o.columns - 4)
   const oldest = agents.reduce((n, a) => Math.min(n, a.startedAt), now)
   const elapsed = fmtDuration(Math.max(0, now - oldest))
-  const titleText = `background${sep}${agents.length}`
   // the chevron's hover tint needs a keyed Box around it: without one the
   // engine refuses the whole tree and draws nothing, so the band was
   // invisible from 0.5.2 to 0.5.3 (found in the debug log, 2026-10-12)

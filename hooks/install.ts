@@ -3,11 +3,12 @@
 import type { EngineInterface } from 'claude-code'
 import { PALETTES } from './palette'
 import type { PaletteName } from './palette'
+import { configDir } from './paths'
 import { grounded, themeFileName, themeFor, themeJson, themeSetting } from './theme'
 
 // Writes a palette's theme to ~/.claude/themes/glass-<palette>.json and
 // selects it (0.5.0). The one file glass writes outside its own folder:
-// the directory comes from HOME, the name from the closed palette list, the
+// the directory comes from HOME or CLAUDE_CONFIG_DIR, the name from the closed palette list, the
 // content is serialised from hex-checked values. An existing entry under
 // that name that is not a regular file (a link, a directory) is left alone.
 // The owner's own theme files are never touched. Returns the line to show.
@@ -19,9 +20,11 @@ import { grounded, themeFileName, themeFor, themeJson, themeSetting } from './th
 export async function installTheme($: EngineInterface, name: PaletteName, ground: unknown): Promise<string> {
   const home = await $.env.get('HOME')
   if (!home || !home.startsWith('/')) return 'HOME is not set, so no theme was written'
-  const dir = `${home}/.claude/themes`
+  const config = configDir(home, await $.env.get('CLAUDE_CONFIG_DIR'))
+  if (!config) return 'CLAUDE_CONFIG_DIR is not an absolute path, so no theme was written'
+  const dir = `${config}/themes`
   const file = themeFileName(name)
-  const shown = `~/.claude/themes/${file}`
+  const shown = `${config === `${home}/.claude` ? '~/.claude' : config}/themes/${file}`
   try {
     const hit = (await $.fs.list(dir)).find(x => x.name === file)
     if (hit && (hit.isLink || hit.kind !== 'file')) return `${shown} is not a regular file; nothing written`

@@ -45,6 +45,11 @@ const SHELL_LANGS = new Set(['sh', 'bash', 'zsh', 'shell', 'console', 'fish'])
 const PROSE_LANGS = new Set(['md', 'markdown', 'mdx', 'txt', 'text', 'rst', 'adoc', 'asciidoc', 'org', 'tex', ''])
 // `#` opens a comment here; everywhere else `//` does
 const HASH_LANGS = new Set(['py', 'python', 'rb', 'ruby', 'yaml', 'yml', 'toml', 'ini', 'conf', 'perl', 'pl', 'r', 'make', 'makefile', 'dockerfile', 'nix', 'elixir', 'ex', 'exs', 'cmake'])
+// no line comment opens with `//` here: it is an address (`url(https://x)`)
+const NO_SLASH_LANGS = new Set(['css', 'html', 'htm', 'xml', 'svg'])
+// `//` is a comment here, but not an address's
+const CSS_SLASH_LANGS = new Set(['scss', 'sass', 'less'])
+const PY_LANGS = new Set(['py', 'python'])
 const DASH_LANGS = new Set(['sql', 'lua', 'hs', 'haskell', 'ada'])
 
 // keywords by language family (0.5.3): one shared set painted `range(10)`
@@ -83,7 +88,10 @@ const YAML_LANGS = new Set(['yaml', 'yml'])
 const YAML_KEY = /^(\s*(?:-\s+)?)([\w.\/-]+)(\s*)(?=:(?:\s|$))/
 const CONSTANTS = new Set(['true', 'false', 'null', 'undefined', 'None', 'True', 'False', 'nil', 'NaN', 'Infinity'])
 
-export type State = { inBlock: boolean }
+// `triple`: the quotes of the Python string a line leaves open, '' for none.
+// Absent it is not followed: a diff hunk may open inside such a string, and
+// its closing quotes would then read as opening ones
+export type State = { inBlock: boolean; triple?: string }
 
 const IDENT = /[A-Za-z_$][\w$]*/y
 const NUMBER = /0[xX][\da-fA-F_]+|0[bB][01_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?[a-zA-Z]*/y
@@ -142,11 +150,23 @@ export function highlightLine(line: string, lang: string, state: State = { inBlo
     i = end + 2
     state.inBlock = false
   }
+  if (state.triple) {
+    const end = line.indexOf(state.triple)
+    if (end < 0) {
+      push(line, 'str')
+      return out
+    }
+    push(line.slice(0, end + 3), 'str')
+    i = end + 3
+    state.triple = ''
+  }
+  const slashes = !hash && !dash && !NO_SLASH_LANGS.has(lang)
+  const yaml = YAML_LANGS.has(lang)
   while (i < n) {
     const ch = line[i]!
     const two = line.slice(i, i + 2)
     // comments
-    if ((!hash && !dash && two === '//') || (hash && ch === '#') || (dash && two === '--')) {
+    if ((slashes && two === '//' && !(line[i - 1] === ':' && CSS_SLASH_LANGS.has(lang))) || (hash && ch === '#' && !(yaml && i > 0 && !/\s/.test(line[i - 1]!))) || (dash && two === '--')) {
       push(line.slice(i), 'comment')
       break
     }
@@ -172,6 +192,18 @@ export function highlightLine(line: string, lang: string, state: State = { inBlo
         i += 1 + m[0].length
         continue
       }
+    }
+    // a Python string in triple quotes runs on to later lines
+    if (state.triple !== undefined && PY_LANGS.has(lang) && (line.startsWith('"""', i) || line.startsWith("'''", i))) {
+      const quotes = line.slice(i, i + 3)
+      const end = line.indexOf(quotes, i + 3)
+      push(line.slice(i, end < 0 ? n : end + 3), 'str')
+      if (end < 0) {
+        state.triple = quotes
+        break
+      }
+      i = end + 3
+      continue
     }
     // strings: one line, escapes honored
     if (ch === '"' || ch === "'" || ch === '`') {
@@ -221,8 +253,8 @@ export function highlightLine(line: string, lang: string, state: State = { inBlo
   return out
 }
 
-/** every line of a source as spans, block comments carried across */
+/** every line of a source as spans, block comments and Python's triple quotes carried across */
 export function highlight(source: string, lang: string): CodeSpan[][] {
-  const state: State = { inBlock: false }
+  const state: State = { inBlock: false, triple: '' }
   return source.split('\n').map(line => highlightLine(line, lang, state))
 }

@@ -363,6 +363,7 @@ export function parseInline(src: string): Inline[] {
     buf = ''
   }
   const n = src.length
+  const dead: Dead = new Map()
   let i = 0
   while (i < n) {
     const c = src[i]!
@@ -388,7 +389,7 @@ export function parseInline(src: string): Inline[] {
     if (src.startsWith('**', i) || src.startsWith('__', i) || src.startsWith('~~', i)) {
       const d = src.slice(i, i + 2)
       // a pair with a space after it opens nothing (`x ** 2`)
-      const close = i + 2 < n && !/\s/.test(src[i + 2]!) ? findClose(src, i + 2, d) : -1
+      const close = i + 2 < n && !/\s/.test(src[i + 2]!) ? findClose(src, i + 2, d, dead) : -1
       if (close >= 0) {
         flush()
         out.push({ kind: d === '~~' ? 'strike' : 'bold', children: parseInline(src.slice(i + 2, close)) })
@@ -403,7 +404,7 @@ export function parseInline(src: string): Inline[] {
       continue
     }
     if ((c === '*' || c === '_') && i + 1 < n && !/\s/.test(src[i + 1]!) && (c === '*' || i === 0 || !/\w/.test(src[i - 1]!))) {
-      const close = findClose(src, i + 1, c)
+      const close = findClose(src, i + 1, c, dead)
       if (close >= 0) {
         flush()
         out.push({ kind: 'italic', children: parseInline(src.slice(i + 1, close)) })
@@ -451,13 +452,19 @@ export function parseInline(src: string): Inline[] {
 
 // the closing delimiter: not preceded by a space, and for `_` not followed
 // by a word character
-function findClose(src: string, from: number, d: string): number {
+// `dead` holds, per pair, where a search in this `src` ran to the end and
+// found none: any later one finds none either. Without it a paragraph of
+// unclosed stars searched to its end from each of them, for each of them
+// (8 KB took three seconds).
+type Dead = Map<string, number>
+function findClose(src: string, from: number, d: string, dead: Dead): number {
+  if (from >= (dead.get(d) ?? Infinity)) return -1
   let j = src.indexOf(d, from)
   while (j >= 0) {
     // an italic steps over the bold inside it (`*use **only** this*`): the
     // first star of the pair is not its close
     if (d.length === 1 && src[j + 1] === d) {
-      const end = findClose(src, j + 2, d + d)
+      const end = findClose(src, j + 2, d + d, dead)
       j = src.indexOf(d, end >= 0 ? end + 2 : j + 2)
       continue
     }
@@ -467,5 +474,7 @@ function findClose(src: string, from: number, d: string): number {
     if (!/\s/.test(src[j - 1]!) && (d[0] !== '_' || after === undefined || !/\w/.test(after))) return j
     j = src.indexOf(d, j + 1)
   }
+  // a single star steps over pairs, so where it starts decides what it sees
+  if (d.length === 2) dead.set(d, Math.min(from, dead.get(d) ?? Infinity))
   return -1
 }

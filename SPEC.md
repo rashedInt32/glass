@@ -59,10 +59,13 @@ hooks/
   width.ts      cellWidth, clip helpers (the one ruler)
   glyphs.ts     every non-ASCII glyph, by code point
   storage.ts    (0.19.0) /storage: disk report and clean
+  links.ts      (0.26.9, out of register.ts) paths that open beside the chat
+  pictures.ts   (0.26.9, out of register.ts) which pictures draw, and their PNG
   hooks.json    { "modules": ["./register.ts"] }
 types/index.d.ts   the $.state contract (PluginState.glass)
-tests/             parse.test.ts, chrome.test.ts, (0.5.0) theme.test.ts, demo.test.ts
+tests/             one file per subject; turn.test.ts holds the turn's bookkeeping
 scripts/check.sh   every check in one run
+scripts/ci-types.py  (0.26.9) has the engine lay its types in CI, for tsc
 scripts/paint.ts   (0.10.0) the demo painter: a tree to SGR rows, rows to HTML
 scripts/show.ts    the fixtures before and after, painted in the terminal
 scripts/readme-shots.ts  (0.10.0) the README's palette screenshots, headless Chrome
@@ -1277,7 +1280,7 @@ The desktop app's storage page, for the terminal. Code in `hooks/storage.ts`.
   du prints nothing for a path nested under an earlier argument).
 - `/storage clean [days]` (30 by default) offers three groups in one
   multi-select `$.ui.ask`: sessions whose transcript is older than `days`
-  (never the running session; a session is its `<id>.jsonl`, its `<id>/`
+  (never the running session, nor one open in any terminal; a session is its `<id>.jsonl`, its `<id>/`
   folder and `file-history/<id>`), CLI versions no live process runs, and
   Claude worktrees that are clean or missing. Clean means no change, no
   untracked file and no ignored file beyond what an install or a build
@@ -1293,6 +1296,16 @@ The desktop app's storage page, for the terminal. Code in `hooks/storage.ts`.
   branch) is never offered. Dismissed, or under `-p` where `ask` rejects: `Nothing
   cleared.` and nothing is touched. Labels hold no comma, so the
   comma-joined answer matches by label.
+- Open sessions are read from `~/.claude/sessions/<pid>.json`, one record
+  per live process, naming its `sessionId`; a record whose pid is gone is
+  stale. Where `ps` fails every record counts as live, and where a live
+  record cannot be read no session is offered. After the dialog the open
+  sessions, each transcript's age and the version locks are read again, and
+  what changed is kept and named in the answer. The answer counts only what
+  is gone from the disk.
+- `CLAUDE_CONFIG_DIR` moves the folder: transcripts, file history, open
+  sessions, `.claude.json` and the themes are then read and written under
+  it. A value that is not an absolute path below the root is refused.
 - Removal: `rm -rf --` in batches of 200, every path through
   `isSafeTarget` first (a session id under the transcripts or
   file-history root, a version under the versions root; never a project

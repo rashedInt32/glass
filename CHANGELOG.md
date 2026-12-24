@@ -4,6 +4,27 @@ What changed in each glass release, newest first. Releases before 0.26.0
 are in the git log: each one is a commit titled `<version>: <summary>`.
 `SPEC.md` holds the full contract.
 
+## 0.26.9 (2026-12-24)
+
+### Fixed
+
+- `/storage clean` never offers a session that is open in another
+  terminal, however long it sat idle. It looks again after the dialog and
+  keeps any session opened or written to since, and any CLI version now
+  in use.
+- `/storage clean` counts only what it removed. It said `Cleared` even
+  when the removal failed.
+- `/storage` and `/glass-theme` follow `CLAUDE_CONFIG_DIR`.
+- A refused tool call counts as failed. Its dot drew green.
+- An option change that is refused leaves glass as it was.
+- A prompt past 10,000 characters draws whole, up to 80,000. A long raw
+  HTML block and a table too wide to draw keep their end.
+- A paragraph with many unclosed stars parses at once. 8 KB of them held
+  the reply for three seconds.
+- An address in CSS, SCSS, HTML or YAML code (`url(https://x)`,
+  `https://x/#a`) no longer turns the rest of its line into a comment, and
+  a Python docstring stays one color past its first line.
+
 ## 0.26.8 (2026-12-23)
 
 ### Fixed

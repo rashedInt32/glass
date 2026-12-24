@@ -12,6 +12,18 @@ pem crt key plist ttf otf woff woff2 mp3 mp4 wav sqlite db bak mk cmake prisma s
 // files named by convention, no extension: a path when the case matches
 export const SPECIAL_NAMES = new Set(['Makefile', 'Dockerfile', 'Justfile', 'Gemfile', 'Rakefile', 'Procfile', 'Containerfile', 'Vagrantfile'])
 
+/**
+ * Claude Code's config folder: CLAUDE_CONFIG_DIR where it is set, else
+ * `~/.claude`. Null where the variable is not an absolute path below the
+ * root: `/storage clean` deletes under this folder, so a value that cannot be
+ * placed is refused, never swapped for the default.
+ */
+export function configDir(home: string, set: string | undefined): string | null {
+  if (!set) return `${home}/.claude`
+  const dir = set.replace(/\/+$/, '')
+  return dir.startsWith('/') && !dir.split('/').includes('..') ? dir : null
+}
+
 const isWord = (c: string) => /[A-Za-z0-9_]/.test(c)
 
 export function isUrl(tok: string): boolean {

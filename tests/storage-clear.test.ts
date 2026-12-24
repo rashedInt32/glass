@@ -7,10 +7,22 @@ const roots = rootsFor('/home/u')
 const ID = '01234567-89ab-cdef-0123-456789abcdef'
 const P = `${roots.projects}/-home-u-app`
 
-function engine(ran: string[][], exitCode = 0): EngineInterface {
+// the disk as clear asks about it: `open` maps a pid to its session record,
+// `left` says which paths outlive a failed rm, `mtimeMs` is every
+// transcript's, `alive` is what ps prints (it fails without)
+type Disk = { open?: Record<string, string>; left?: (path: string) => boolean; mtimeMs?: number; alive?: string; locks?: string[] }
+function engine(ran: string[][], exitCode = 0, d: Disk = {}): EngineInterface {
+  const files = (xs: string[]) => xs.map(name => ({ name, kind: 'file' }))
   return {
+    fs: {
+      list: async (path: string) => (path === roots.open ? files(Object.keys(d.open ?? {}).map(pid => `${pid}.json`)) : path === roots.locks ? files(d.locks ?? []) : []),
+      read: async (path: string) => d.open?.[path.slice(roots.open.length + 1, -5)] ?? '',
+      stat: async () => ({ kind: 'file', size: 1, mtimeMs: d.mtimeMs ?? 0 }),
+      exists: async (path: string) => d.left?.(path) ?? true,
+    },
     process: {
       run: async (argv: string[]) => {
+        if (argv[0] === 'ps') return { exitCode: d.alive === undefined ? 1 : 0, stdout: d.alive ?? '', stderr: '' }
         ran.push(argv)
         return { exitCode, stdout: '', stderr: '' }
       },
@@ -67,6 +79,44 @@ test('clear splits a long list into rm calls of 200 and reports a failed one', a
   const text = await clear(engine(ran, 1), plan({ sessions }), new Set(['sessions']), roots)
   expect(ran.map(a => a.length - 3)).toEqual([200, 200, 50])
   expect(text).toContain('some session files could not be removed')
+})
+
+const OTHER = 'fedcba98-7654-3210-fedc-ba9876543210'
+const two = () => plan({ sessions: [session([`${P}/${ID}.jsonl`]), { ...session([`${P}/${OTHER}.jsonl`]), id: OTHER }] })
+const record = (sessionId: string) => JSON.stringify({ sessionId })
+const old = () => plan({ versions: [{ name: '2.1.0', path: `${roots.versions}/2.1.0`, bytes: 1024, current: false }] })
+
+test('clear says nothing was cleared when rm fails and the files are still there', async () => {
+  expect(await clear(engine([], 1), two(), new Set(['sessions']), roots)).toBe('Nothing cleared.\n  some session files could not be removed (2 sessions)')
+  expect(await clear(engine([], 1), old(), new Set(['versions']), roots)).toBe('Nothing cleared.\n  some versions could not be removed (1)')
+})
+
+test('clear counts only the sessions a failed rm did remove', async () => {
+  const text = await clear(engine([], 1, { left: path => path.includes(OTHER) }), two(), new Set(['sessions']), roots)
+  expect(text).toBe('Cleared 1 session (2 KB).\n  some session files could not be removed (1 session)')
+})
+
+test('clear keeps a session opened in another terminal while the dialog stood; a stale record keeps none', async () => {
+  const ran: string[][] = []
+  const text = await clear(engine(ran, 0, { open: { 41: record(OTHER), 42: record(ID) }, alive: '  1\n 41\n' }), two(), new Set(['sessions']), roots)
+  expect(ran).toEqual([['rm', '-rf', '--', `${P}/${ID}.jsonl`]])
+  expect(text).toContain('kept 1 session:')
+})
+
+test('clear keeps every session it cannot vouch for: ps failing, or a live record that names none', async () => {
+  const unknown: Disk[] = [{ open: { 41: record(ID), 42: record(OTHER) } }, { open: { 41: '{' }, alive: '41' }, { open: { 41: record('x') }, alive: '41' }]
+  for (const d of unknown) {
+    const ran: string[][] = []
+    expect(await clear(engine(ran, 0, d), two(), new Set(['sessions']), roots)).toContain('kept 2 sessions:')
+    expect(ran).toEqual([])
+  }
+})
+
+test('clear keeps a session written to since the scan, and a version locked since', async () => {
+  const ran: string[][] = []
+  expect(await clear(engine(ran, 0, { mtimeMs: 5 }), two(), new Set(['sessions']), roots)).toContain('kept 2 sessions:')
+  expect(await clear(engine(ran, 0, { locks: ['2.1.0#41.lock'], alive: '41' }), old(), new Set(['versions']), roots)).toContain('kept 1 CLI version:')
+  expect(ran).toEqual([])
 })
 
 test('a missing worktree goes by its own entry, with no status check and no prune', async () => {

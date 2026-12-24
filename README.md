@@ -172,7 +172,7 @@ The same turn under each palette: pick one with `/config` under Glass.
   click.
 - **Storage.** `/storage` shows how much disk Claude Code uses: transcripts
   by project, CLI versions, plugins, file history and worktrees.
-  `/storage clean` offers to clear sessions idle 30+ days, CLI versions
+  `/storage clean` offers to clear closed sessions idle 30+ days, CLI versions
   no running session uses, and clean worktrees under `.claude/worktrees`
   that sit on a branch and no live session holds. A worktree holding a
   file git ignores (local settings, a database) is never offered; only

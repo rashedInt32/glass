@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { choicesFor, formatBytes, isSafeTarget, lockedVersions, parseArgs, parseDu, planFrom, projectDirName, reportText, rootsFor } from '../hooks/storage'
 import type { Snapshot } from '../hooks/storage'
+import { configDir } from '../hooks/paths'
 
 const R = rootsFor('/Users/me')
 const ID = '024d37e8-e641-41d3-a26d-b4e6b10b8db5'
@@ -13,6 +14,7 @@ function snap(): Snapshot {
   return {
     now: NOW,
     currentSession: ID2,
+    openSessions: [ID2],
     configBytes: 3 * 1024 ** 3,
     pluginsBytes: 300 * 1024 ** 2,
     historyBytes: 60 * 1024 ** 2,
@@ -67,6 +69,22 @@ test('planFrom: idle sessions but never the running one, old versions, clean or 
   expect(plan.versions.map(v => v.name)).toEqual(['2.1.316'])
   expect(plan.worktrees.map(w => w.path)).toEqual(['/r/.claude/worktrees/a', '/r/.claude/worktrees/c'])
   expect(planFrom(snap(), 60).sessions.length).toBe(0)
+})
+
+test('planFrom: a session open in another terminal is never offered; none is where that is unknown', async () => {
+  expect(planFrom({ ...snap(), openSessions: [ID, ID2] }, 30).sessions).toEqual([])
+  expect(planFrom({ ...snap(), openSessions: null }, 1).sessions).toEqual([])
+})
+
+test('configDir and rootsFor follow CLAUDE_CONFIG_DIR, and refuse one that cannot be placed', async () => {
+  expect(configDir('/h', undefined)).toBe('/h/.claude')
+  expect(configDir('/h', '')).toBe('/h/.claude')
+  expect(configDir('/h', '/w/claude/')).toBe('/w/claude')
+  for (const bad of ['rel', '~/x', '/', '///', '/a/../b', '/a/..']) expect(configDir('/h', bad)).toBe(null)
+  const r = rootsFor('/h', '/w/claude')
+  expect([r.projects, r.history, r.open, r.settings]).toEqual(['/w/claude/projects', '/w/claude/file-history', '/w/claude/sessions', '/w/claude/.claude.json'])
+  expect(rootsFor('/h').settings).toBe('/h/.claude.json')
+  expect(isSafeTarget(`/h/.claude/projects/p/${ID}.jsonl`, r)).toBe(false)
 })
 
 test('choicesFor: one comma-free label per non-empty group', async () => {
